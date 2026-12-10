@@ -4,7 +4,7 @@
   const CFG = window.APP_CONFIG || {};
   const store = window.Store.create(CFG);
   const APP = CFG.APP_NAME || 'Tally Up';
-  const MARK = `<img class="logo" src="assets/img/logo-dark.png?v=202612110115" alt="${APP}" width="154" height="40">`;
+  const MARK = `<img class="logo" src="assets/img/logo-dark.png?v=202612110152" alt="${APP}" width="154" height="40">`;
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const esc = (v) => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -862,24 +862,55 @@
     });
     wireSample();
   }
+  // Restore from a backup file. Safe to run again: it only adds what's missing, so a restore that
+  // stopped partway (page closed, connection dropped) can simply be run once more.
   async function restore(file) {
     if (!file) return;
+    const busy = (m) => { const b = $('[data-restore]'); if (b) { b.disabled = !!m; b.textContent = m || 'Restore from backup'; } };
     try {
       const j = JSON.parse(await file.text()); const d = j.data || j;
       if (!Array.isArray(d.accounts)) throw new Error('This file is not a backup from this app.');
-      if ((S.data.accounts || []).length) throw new Error('Restore works on an empty account. Delete all entries first, then restore.');
-      const idMap = {};
-      for (const a of d.accounts) { const old = a.id; const { id, user_id, created_at, ...rest } = a; const n = await store.insert('accounts', rest); idMap[old] = n.id; }
-      const fix = (r, keys) => { const { id, user_id, created_at, ...rest } = r; keys.forEach((k) => { if (rest[k]) rest[k] = idMap[rest[k]] || null; }); return rest; };
-      for (const t of d.transactions || []) await store.insert('transactions', fix(t, ['from_account_id', 'to_account_id']));
-      for (const t of d.card_bills || []) await store.insert('card_bills', fix(t, ['account_id']));
-      for (const t of d.recurring || []) await store.insert('recurring', fix(t, ['account_id']));
-      for (const t of d.investments || []) await store.insert('investments', fix(t, []));
-      for (const t of d.ledger || []) await store.insert('ledger', fix(t, []));
-      const have = new Set((S.data.budgets || []).map((b) => b.category));
-      for (const b of d.budgets || []) { const ex = (S.data.budgets || []).find((x) => x.category === b.category); if (ex) await store.update('budgets', ex.id, { monthly_limit: b.monthly_limit }); else if (!have.has(b.category)) await store.insert('budgets', fix(b, [])); }
-      toast('Backup restored'); reload();
-    } catch (e) { fail(e); }
+      busy('Restoring… keep this page open');
+      const cur = await store.loadAll();
+      const key = (...xs) => xs.map((x) => (x === null || x === undefined ? '' : typeof x === 'number' ? C.r2(x) : String(x).trim().toLowerCase())).join('|');
+      const strip = (r) => { const { id, user_id, created_at, _book, ...rest } = r; return rest; };
+      // accounts: match by name, add the missing ones
+      const idMap = {}; let added = 0;
+      for (const a of d.accounts) {
+        const ex = (cur.accounts || []).find((x) => key(x.name) === key(a.name));
+        if (ex) { idMap[a.id] = ex.id; continue; }
+        const n = await store.insert('accounts', strip(a)); idMap[a.id] = n.id; added++;
+      }
+      const map = (r, keys) => { const o = strip(r); keys.forEach((k) => { if (o[k]) o[k] = idMap[o[k]] || null; }); return o; };
+      const plan = [
+        ['transactions', ['from_account_id', 'to_account_id'], (t) => key(t.date, t.type, t.amount, t.description, t.from_account_id, t.to_account_id)],
+        ['card_bills', ['account_id'], (b) => key(b.account_id, b.statement_month, b.statement_amount, b.due_date)],
+        ['recurring', ['account_id'], (r) => key(r.name, r.amount, r.account_id, r.end_date)],
+        ['investments', [], (i) => key(i.name, i.invested, i.start_date)],
+        ['ledger', [], (e) => key(e.person, e.direction, e.amount, e.date)],
+        ['goals', ['account_id'], (g) => key(g.name, g.target)],
+        ['rules', [], (r) => key(r.match_text)],
+      ];
+      for (const [t, keys, sig] of plan) {
+        const rows = (d[t] || []).map((r) => map(r, keys));
+        if (!rows.length) continue;
+        // count what's already there, so true repeats (e.g. two identical small EMI charges) are kept
+        const have = {}; (cur[t] || []).forEach((r) => { const k = sig(r); have[k] = (have[k] || 0) + 1; });
+        const todo = rows.filter((r) => { const k = sig(r); if (have[k]) { have[k]--; return false; } return true; });
+        if (!todo.length) continue;
+        busy(`Restoring ${t.replace('_', ' ')}…`);
+        if (store.bulkInsert) added += await store.bulkInsert(t, todo);
+        else for (const r of todo) { await store.insert(t, r); added++; }
+      }
+      for (const b of d.budgets || []) {
+        const ex = (cur.budgets || []).find((x) => x.category === b.category);
+        if (ex) { if (C.num(ex.monthly_limit) !== C.num(b.monthly_limit) && C.num(b.monthly_limit)) await store.update('budgets', ex.id, { monthly_limit: b.monthly_limit, rollover: !!b.rollover }); }
+        else { await store.insert('budgets', strip(b)); added++; }
+      }
+      busy(null);
+      toast(added ? `Backup restored: ${added} entr${added === 1 ? 'y' : 'ies'} added` : 'Everything in this backup is already here');
+      reload();
+    } catch (e) { busy(null); fail(e); }
   }
   function vMore() {
     main(head('More', '') + `<div class="panel"><table class="ledger"><tbody>${NAV.filter(([k]) => !MOBILE_NAV.some((m) => m[0] === k)).map(([k, t]) => `<tr><td><a href="#/${k}" style="display:block;text-decoration:none">${t}</a></td></tr>`).join('')}
