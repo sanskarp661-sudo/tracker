@@ -1,9 +1,11 @@
-// Fill these in after creating your Supabase project (Project Settings > API).
-// The anon key is safe to publish: row level security keeps each user's data private.
-// If SUPABASE_URL is left empty, the site runs in demo mode and keeps data in this browser only.
+// Where the site saves data.
+// API_URL: the PHP backend on Hostinger (MySQL). This is what tallyup.sanskar.pro uses.
+// SUPABASE_URL / SUPABASE_ANON_KEY: an alternative if you ever move to Supabase.
+// If none are set, the site runs in demo mode and keeps data in the visitor's browser only.
 window.APP_CONFIG = {
   APP_NAME: 'TallyUp',
+  API_URL: 'api/index.php',
   SUPABASE_URL: '',
   SUPABASE_ANON_KEY: '',
-  GOOGLE_SIGN_IN: false, // set true after enabling Google in Supabase > Authentication > Providers
+  GOOGLE_SIGN_IN: false,
 };

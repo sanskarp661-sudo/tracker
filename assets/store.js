@@ -41,6 +41,46 @@
     };
   }
 
+  // ---------- PHP + MySQL (Hostinger) ----------
+  function PhpStore(cfg) {
+    const base = cfg.API_URL;
+    let user = null, listener = () => {};
+    async function call(action, body, method) {
+      let res;
+      try {
+        res = await fetch(base + '?action=' + action, { method: method || 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-TallyUp': '1' }, body: method === 'GET' ? undefined : JSON.stringify(body || {}) });
+      } catch (e) { throw new Error('Could not reach the server. Check your internet connection and try again.'); }
+      let data = null;
+      try { data = await res.json(); } catch (e) { throw new Error('The server sent an unexpected reply (' + res.status + '). Check that PHP is enabled and api/config.php is set up.'); }
+      if (!res.ok) {
+        if (res.status === 401 && user && action !== 'signin') { user = null; listener(null); }
+        throw new Error(data && data.error ? data.error : 'Something went wrong (' + res.status + ').');
+      }
+      return data;
+    }
+    const sess = () => (user ? { user } : null);
+    return {
+      mode: 'live',
+      async session() { const r = await call('session', null, 'GET'); user = r.user; return sess(); },
+      onAuth(cb) { listener = cb; },
+      async signUp(email, password, fullName) { const r = await call('signup', { email, password, full_name: fullName }); user = r.user; listener(sess()); return { user, session: sess() }; },
+      async signIn(email, password) { const r = await call('signin', { email, password }); user = r.user; listener(sess()); return { user }; },
+      async signInGoogle() { throw new Error('Google sign-in is not available yet.'); },
+      async resetPassword(email) { return call('forgot', { email }); },
+      async resetWithToken(token, password) { const r = await call('reset', { token, password }); user = r.user; listener(sess()); return r; },
+      async updatePassword(password) { return call('password', { password }); },
+      async signOut() { try { await call('signout'); } catch (e) { /* already signed out */ } user = null; listener(null); },
+      async profile() { return call('profile', {}); },
+      async saveProfile(_uid, patch) { return call('profile', patch); },
+      async loadAll() { return call('all', null, 'GET'); },
+      async insert(t, row) { const r = { ...row }; delete r.id; return call('insert', { table: t, row: r }); },
+      async update(t, id, patch) { const r = { ...patch }; delete r.id; delete r.user_id; return call('update', { table: t, id, row: r }); },
+      async remove(t, id) { await call('delete', { table: t, id }); },
+      async wipe() { await call('wipe'); },
+    };
+  }
+
   // ---------- Browser (demo) ----------
   function LocalStore() {
     const KEY = 'tallyup-demo-v1';
@@ -85,5 +125,5 @@
     };
   }
 
-  window.Store = { create(cfg) { return cfg && cfg.SUPABASE_URL && window.supabase ? SupabaseStore(cfg) : LocalStore(); }, TABLES };
+  window.Store = { create(cfg) { if (cfg && cfg.API_URL) return PhpStore(cfg); return cfg && cfg.SUPABASE_URL && window.supabase ? SupabaseStore(cfg) : LocalStore(); }, TABLES };
 })();

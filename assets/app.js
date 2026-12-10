@@ -206,8 +206,9 @@
         <div class="modal-body"><div class="form-grid">${body}</div><p class="hint err-line neg" aria-live="polite"></p></div>
         <div class="modal-foot"><div>${!isNew && !opts.noDelete ? '<button type="button" class="btn ghost" data-del>Delete</button>' : ''}</div>
         <div class="row"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" type="submit">${isNew ? 'Add ' + spec.title : 'Save changes'}</button></div></div></form>`;
+      $$('[data-k]', dlg).forEach((inp) => inp.addEventListener('input', () => read(inp)));
       $$('[data-k]', dlg).forEach((inp) => inp.addEventListener('change', () => {
-        read(inp);
+        $$('[data-k]', dlg).forEach(read);
         const f = spec.fields.find((x) => x.k === inp.dataset.k);
         if (spec.fields.some((x) => x.show || typeof x.l === 'function' || typeof x.opts === 'function') && ['select', 'check'].includes(f.t)) { const focus = inp.dataset.k; draw(); const el = $('#f_' + focus, dlg); if (el) el.focus(); }
       }));
@@ -270,7 +271,7 @@
     S.route = NAV.some((n) => n[0] === r) || ['more', 'reset'].includes(r) ? r : 'dashboard';
     S.params = Object.fromEntries(new URLSearchParams(q || ''));
   }
-  window.addEventListener('hashchange', () => { parseRoute(); if (S.session) render(); });
+  window.addEventListener('hashchange', () => { parseRoute(); if (S.session || S.route === 'reset') render(); });
 
   // ---------- shell ----------
   function shell(content) {
@@ -307,8 +308,8 @@
 
   function render() {
     destroyCharts();
+    if (S.route === 'reset' && (S.params.token || S.session)) return renderReset();
     if (!S.session) return renderAuth();
-    if (S.route === 'reset') return renderReset();
     const views = { dashboard: vDashboard, transactions: vTransactions, accounts: vAccounts, bills: vBills, recurring: vRecurring, investments: vInvestments,
       people: vPeople, budget: vBudget, analytics: vAnalytics, settings: vSettings, more: vMore };
     shell('');
@@ -780,7 +781,14 @@
   }
   function renderReset() {
     authLayout(`<h2>Set a new password</h2><form class="stack" style="gap:12px" data-reset><label class="f">New password<input type="password" name="pw" required minlength="8" autocomplete="new-password"></label><button class="btn">Save password</button></form><p class="neg err-line"></p>`);
-    $('[data-reset]').addEventListener('submit', async (e) => { e.preventDefault(); try { await store.updatePassword(new FormData(e.target).get('pw')); toast('Password saved'); location.hash = '#/dashboard'; } catch (ex) { $('.err-line').textContent = ex.message; } });
+    $('[data-reset]').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pw = new FormData(e.target).get('pw');
+      try {
+        if (S.params.token && store.resetWithToken) await store.resetWithToken(S.params.token, pw); else await store.updatePassword(pw);
+        toast('Password saved'); location.hash = '#/dashboard';
+      } catch (ex) { $('.err-line').textContent = ex.message; }
+    });
   }
 
   function setCurrency() {
@@ -809,5 +817,5 @@
   });
   parseRoute();
   store.onAuth((s, e) => onSession(s, e));
-  store.session().then((s) => onSession(s)).catch(fail);
+  store.session().then((s) => onSession(s)).catch((e) => { fail(e); onSession(null); });
 })();

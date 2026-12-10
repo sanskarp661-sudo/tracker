@@ -2,7 +2,7 @@
 
 Anyone can sign up and track their bank accounts, credit cards (including shared limits), card bills, EMIs and subscriptions, investments (FD value worked out daily), money lent and borrowed, and monthly budgets. An analysis page covers trends, categories, top merchants, card usage and net worth. Each user sees only their own data.
 
-The calculations match the Google Sheet trackers they replace.
+The calculations match the Google Sheet trackers. `tests/calc.test.js` checks them against the real figures (run `node tests/calc.test.js`).
 
 ## What's in the folder
 
@@ -12,37 +12,39 @@ The calculations match the Google Sheet trackers they replace.
 | `assets/app.js` | All screens and forms |
 | `assets/calc.js` | The money maths (balances, shared limits, FD interest, netting, bill status) |
 | `assets/store.js` | Saves data to Supabase, or to the browser in demo mode |
-| `assets/config.js` | **Your settings: fill in the Supabase keys here** |
+| `assets/config.js` | Site settings (name, and where data is saved) |
+| `api/index.php` | The PHP backend: sign-up, sign-in and data |
+| `api/config.sample.php` | Template for `api/config.php` (your database password; never commit it) |
+| `mysql/schema.sql` | Creates the MySQL tables on Hostinger |
 | `assets/sample.js` | Made-up data for the demo-mode "Load sample data" button |
 | `supabase/schema.sql` | Creates the database tables and the security rules |
+| `supabase/import-sanskar.sql` | Loads Sanskar's sheet data into his account |
+| `supabase/import-khushi.sql` | Loads Khushi's sheet data into her account |
 
-## Going live (about 15 minutes, free tiers)
+## Going live on Hostinger (PHP + MySQL)
 
-### 1. Create the database (Supabase)
-1. Sign up at supabase.com and create a new project (region: Mumbai). Save the database password somewhere safe.
-2. Open **SQL Editor → New query**, paste all of `supabase/schema.sql`, and press **Run**.
-3. Open **Project Settings → API**. Copy the **Project URL** and the **anon public** key.
-4. In **Authentication → URL Configuration**, set **Site URL** to your website address (from step 2 below). Add the same address under **Redirect URLs**.
-5. Optional: **Authentication → Providers → Google** to allow "Continue with Google". Then set `GOOGLE_SIGN_IN: true` in `config.js`.
-6. Optional: **Authentication → Providers → Email**. Leave "Confirm email" on so new users verify their address.
+The site saves data through a small PHP backend (`api/index.php`) into your Hostinger MySQL database. Each user can only read and change their own rows.
 
-### 2. Put the keys in and publish
-1. Open `assets/config.js` and paste the URL and anon key. The anon key is meant to be public; the security rules in the database keep each user's data private.
-2. Publish the folder:
-   - **Netlify:** go to app.netlify.com/drop and drag the whole folder in. Or
-   - **Vercel:** create a new project and upload the folder (framework: Other, no build command).
-3. To use your own domain (for example `finance.mosaicengine.in`), add it in Netlify or Vercel, then point a CNAME record at it from your domain's DNS.
+1. **Create the tables:** go to hPanel → Databases → **phpMyAdmin**, open your database, click the **SQL** tab, paste all of `mysql/schema.sql`, and click **Go**.
+2. **Connect the backend:** in hPanel → **File Manager**, open the site folder, then `api/`.
+   - Copy `config.sample.php` to a new file named **`config.php`**.
+   - Fill in your database name, user and password. You can find them in hPanel → Databases → MySQL Databases.
+   - `config.php` is in `.gitignore`, so the password never goes to GitHub, and Git deploys leave it in place.
+3. **Password reset emails:** create the mailbox from `mail_from` (for example `no-reply@sanskar.pro`) in hPanel → Emails. This helps the reset emails get delivered.
+4. **Turn on SSL** for the subdomain in hPanel → Security → SSL.
 
-### 3. Bring in the existing sheet data
-The import files hold personal financial data, so they are kept out of this public repo (see `.gitignore`). They are in the private zip.
+Once `config.php` is in place, the yellow "Demo mode" note disappears and accounts are real.
 
-1. Each person signs up on the live site with the email used in their import file.
-2. In `supabase/import-khushi.sql`, replace `KHUSHI_EMAIL_HERE` (it appears twice) with the email Khushi used.
-3. In Supabase **SQL Editor**, run `import-sanskar.sql`, then `import-khushi.sql`. Running a file twice does no harm.
-4. Sign in and check the Overview. The figures should match the sheets.
+### Bringing in the existing sheet data
+1. Each person signs up on the site with the email used in their import file.
+2. In phpMyAdmin → SQL, run `mysql/import-sanskar.sql`, then `mysql/import-khushi.sql`. In the Khushi file, put her email in place of `KHUSHI_EMAIL_HERE` first.
+3. The import files hold personal financial data. They are kept out of this public repo; they are in the private zip.
+
+### Alternative: Supabase
+`supabase/schema.sql` and the Supabase settings in `assets/config.js` still work. To use them, set `API_URL` to `''` and fill in `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
 
 ## Demo mode
-If `SUPABASE_URL` is empty, the site runs in demo mode. Data stays in that browser only, and "Load sample data" fills it with made-up entries. This mode is for trying the site out, not for real users.
+If neither `API_URL` nor `SUPABASE_URL` is set, the site runs in demo mode. Data stays in that browser only, and "Load sample data" fills it with made-up entries. This mode is for trying the site out, not for real users.
 
 ## How the numbers work (same as the sheets)
 - **Card balance** = amount owed at start + spends − payments and refunds. Bank, cash and wallet balances work the other way round.

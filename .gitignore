@@ -1,5 +1,6 @@
-# Personal data: never commit these
+# Secrets and personal data: never commit these
+api/config.php
 supabase/import-*.sql
+mysql/import-*.sql
 data/
-*.json.bak
 .DS_Store
