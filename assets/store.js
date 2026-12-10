@@ -56,7 +56,7 @@
       if (!res.ok) {
         if (res.status === 401 && user && action !== 'signin') { user = null; listener(null); }
         const err = new Error(data && data.error ? data.error : 'Something went wrong (' + res.status + ').');
-        if (data && data.setup) err.setup = true;
+        if (data && data.setup) { err.setup = true; err.reconnect = !!data.reconnect; }
         throw err;
       }
       return data;

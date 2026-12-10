@@ -23,12 +23,27 @@ session_set_cookie_params(['lifetime' => 60 * 60 * 24 * 30, 'path' => '/', 'secu
 ini_set('session.gc_maxlifetime', (string)(60 * 60 * 24 * 30));
 session_start();
 
-try {
-    $db = new PDO($CFG['dsn'] ?? sprintf('mysql:host=%s;dbname=%s;charset=utf8mb4', $CFG['db_host'] ?? 'localhost', $CFG['db_name']),
-        $CFG['db_user'] ?? null, $CFG['db_pass'] ?? null,
-        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false]);
-} catch (Throwable $e) {
-    fail(500, 'Could not connect to the database. Check the details in api/config.php.');
+$db = null;
+$opts = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false, PDO::ATTR_TIMEOUT => 5];
+if (!empty($CFG['dsn'])) {
+    $db = new PDO($CFG['dsn'], null, null, $opts);
+} else {
+    // Try the saved host first, then the other Hostinger addresses; retry once for brief hiccups.
+    $hosts = array_values(array_unique(array_merge([$CFG['db_host'] ?? 'localhost'], ['localhost', 'srv1498.hstgr.io', '127.0.0.1'])));
+    $lastErr = null;
+    for ($round = 0; $round < 2 && !$db; $round++) {
+        foreach ($hosts as $h) {
+            try { $db = new PDO("mysql:host=$h;dbname={$CFG['db_name']};charset=utf8mb4", $CFG['db_user'], $CFG['db_pass'], $opts); break; }
+            catch (Throwable $e) { $lastErr = $e; }
+        }
+        if (!$db && $round === 0) usleep(700000);
+    }
+    if (!$db) {
+        error_log('TallyUp DB connect failed: ' . ($lastErr ? $lastErr->getMessage() : 'unknown'));
+        $denied = $lastErr && str_contains($lastErr->getMessage(), '1045'); // access denied = wrong password
+        if (($_GET['action'] ?? '') === 'setup' || $denied) firstTimeSetup($configFile, true);
+        fail(503, 'The database is not answering right now. Wait a minute and refresh the page. (Error ' . ($lastErr ? (int)($lastErr->errorInfo[1] ?? $lastErr->getCode()) : 0) . ')');
+    }
 }
 
 // ---------- table definitions: column => type ----------
@@ -275,13 +290,13 @@ function castRow(string $t, array $r): array {
  * The database name and user are fixed below, so setup only succeeds with the real password
  * for THIS database. It creates the tables, writes config.php, and is then switched off for good.
  */
-function firstTimeSetup(string $configFile): never {
+function firstTimeSetup(string $configFile, bool $reconnect = false): never {
     $DB_NAME = 'u250373472_tallyup';
     $DB_USER = 'u250373472_tallyup';
     $HOSTS = ['localhost', 'srv1498.hstgr.io', '127.0.0.1'];
     if (($_GET['action'] ?? '') !== 'setup') {
         http_response_code(503);
-        echo json_encode(['error' => 'TallyUp needs a one-time setup.', 'setup' => true]);
+        echo json_encode(['error' => $reconnect ? 'The saved database password no longer works.' : 'TallyUp needs a one-time setup.', 'setup' => true, 'reconnect' => $reconnect]);
         exit;
     }
     $in = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
