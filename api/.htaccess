@@ -1,4 +1,4 @@
 Options -Indexes
-<FilesMatch "^config(\.sample)?\.php$">
+<FilesMatch "^(config(\.sample)?|lib|cron)\.php$">
   Require all denied
 </FilesMatch>

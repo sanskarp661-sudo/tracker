@@ -1,6 +1,6 @@
 /* Data layer. Same API for Supabase (live site) and the browser (demo mode). */
 (function () {
-  const TABLES = ['accounts', 'categories', 'transactions', 'card_bills', 'recurring', 'investments', 'ledger', 'budgets'];
+  const TABLES = ['accounts', 'categories', 'transactions', 'card_bills', 'recurring', 'investments', 'ledger', 'budgets', 'goals', 'rules', 'snapshots'];
   const ORDER = { accounts: 'sort', categories: 'sort', transactions: 'date', card_bills: 'statement_month', recurring: 'created_at',
     investments: 'created_at', ledger: 'created_at', budgets: 'category' };
   const DEFAULT_EXPENSE = ['Food & Dining', 'Groceries', 'Fuel & Transport', 'Shopping', 'Bills & Utilities', 'Rent', 'Health', 'Entertainment',
@@ -30,7 +30,7 @@
       async loadAll() {
         const out = {};
         await Promise.all(TABLES.map(async (t) => {
-          out[t] = check(await client.from(t).select('*').order(ORDER[t], { ascending: t !== 'transactions' }).limit(10000));
+          try { out[t] = check(await client.from(t).select('*').order(ORDER[t] || 'created_at', { ascending: t !== 'transactions' }).limit(10000)); } catch (e) { out[t] = []; }
         }));
         return out;
       },
@@ -44,12 +44,16 @@
   // ---------- PHP + MySQL (Hostinger) ----------
   function PhpStore(cfg) {
     const base = cfg.API_URL;
-    let user = null, listener = () => {};
-    async function call(action, body, method) {
+    let user = null, listener = () => {}, book = null;
+    async function call(action, body, method, extra) {
       let res;
+      const headers = { 'X-TallyUp': '1' };
+      if (book) headers['X-Book'] = book;
+      const isForm = body instanceof FormData;
+      if (!isForm) headers['Content-Type'] = 'application/json';
       try {
-        res = await fetch(base + '?action=' + action, { method: method || 'POST', credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json', 'X-TallyUp': '1' }, body: method === 'GET' ? undefined : JSON.stringify(body || {}) });
+        res = await fetch(base + '?action=' + action + (extra || ''), { method: method || 'POST', credentials: 'same-origin',
+          headers, body: method === 'GET' ? undefined : isForm ? body : JSON.stringify(body || {}) });
       } catch (e) { throw new Error('Could not reach the server. Check your internet connection and try again.'); }
       let data = null;
       try { data = await res.json(); } catch (e) { throw new Error('The server sent an unexpected reply (' + res.status + '). Check that PHP is enabled and api/config.php is set up.'); }
@@ -81,6 +85,22 @@
       async update(t, id, patch) { const r = { ...patch }; delete r.id; delete r.user_id; return call('update', { table: t, id, row: r }); },
       async remove(t, id) { await call('delete', { table: t, id }); },
       async wipe() { await call('wipe'); },
+      async bulkInsert(t, rows) { let n = 0; for (let i = 0; i < rows.length; i += 500) n += (await call('bulk_insert', { table: t, rows: rows.slice(i, i + 500) })).inserted; return n; },
+      setBook(id) { book = id || null; },
+      async books() { return call('books', null, 'GET'); },
+      async shares() { return call('shares', null, 'GET'); },
+      async shareAdd(email, role) { return call('share_add', { email, role }); },
+      async shareRemove(id) { return call('share_remove', { id }); },
+      async autolog() { return call('autolog'); },
+      async snapshot(row) { return call('snapshot', row); },
+      async upload(file) { const fd = new FormData(); fd.append('file', file); return call('upload', fd); },
+      fileUrl(id) { return base + '?action=file&id=' + encodeURIComponent(id) + (book ? '&book=' + encodeURIComponent(book) : ''); },
+      async fx(currency, baseCur) { const r = await call('fx', null, 'GET', '&base=' + encodeURIComponent(baseCur || 'INR')); return r && r.rates ? r.rates[currency] : null; },
+      async backups() { return call('backups', null, 'GET'); },
+      async backupGet(date) { return call('backup_get', null, 'GET', '&date=' + encodeURIComponent(date)); },
+      async backupNow() { return call('backup_now'); },
+      async serverInfo() { return call('server_info', null, 'GET'); },
+      async deleteAccount() { await call('delete_account'); user = null; listener(null); },
     };
   }
 
@@ -119,11 +139,13 @@
       async signOut() { mem.user = null; save(); listener(null); },
       async profile() { return mem.profile; },
       async saveProfile(_uid, patch) { mem.profile = { ...mem.profile, ...patch }; save(); return mem.profile; },
-      async loadAll() { const o = {}; TABLES.forEach((t) => (o[t] = JSON.parse(JSON.stringify(mem[t])))); return o; },
-      async insert(t, row) { const r = { ...row, id: uuid() }; mem[t].push(r); save(); return r; },
+      async loadAll() { const o = {}; TABLES.forEach((t) => { mem[t] = mem[t] || []; o[t] = JSON.parse(JSON.stringify(mem[t])); }); return o; },
+      async insert(t, row) { const r = { ...row, id: uuid() }; (mem[t] = mem[t] || []).push(r); save(); return r; },
       async update(t, id, patch) { const r = mem[t].find((x) => x.id === id); Object.assign(r, patch); save(); return { ...r }; },
       async remove(t, id) { mem[t] = mem[t].filter((x) => x.id !== id); save(); },
-      async wipe() { ['accounts', 'transactions', 'card_bills', 'recurring', 'investments', 'ledger'].forEach((t) => (mem[t] = [])); save(); },
+      async wipe() { ['accounts', 'transactions', 'card_bills', 'recurring', 'investments', 'ledger', 'goals', 'snapshots'].forEach((t) => (mem[t] = [])); save(); },
+      async bulkInsert(t, rows) { rows.forEach((r) => mem[t].push({ ...r, id: uuid() })); save(); return rows.length; },
+      async snapshot(row) { mem.snapshots = (mem.snapshots || []).filter((x) => x.month !== row.month); mem.snapshots.push({ ...row, id: uuid() }); save(); },
       async loadSample(data) { TABLES.forEach((t) => { if (data[t]) mem[t] = JSON.parse(JSON.stringify(data[t])); }); save(); },
     };
   }

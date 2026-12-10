@@ -56,10 +56,12 @@
   }
 
   // ---------- options ----------
-  const ACCOUNT_TYPES = ['Bank', 'Credit', 'Cash', 'Wallet'];
+  const ACCOUNT_TYPES = ['Bank', 'Credit', 'Loan', 'Cash', 'Wallet'];
   const TX_TYPES = ['Expense', 'Income', 'Refund', 'Transfer', 'Card Bill Payment', 'Investment'];
   const INV_TYPES = ['Fixed Deposit', 'Recurring Deposit', 'Mutual Fund', 'Stocks', 'PPF', 'EPF', 'NPS', 'Gold', 'Bonds', 'Crypto', 'Other'];
   const FREQS = ['Monthly', 'Quarterly', 'Half-yearly', 'Yearly'];
+  const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'AUD', 'CAD', 'JPY', 'CHF', 'THB', 'NZD'];
+  const allTags = () => [...new Set((S.data.transactions || []).flatMap((t) => String(t.tags || '').split(',').map((x) => x.trim()).filter(Boolean)))].sort();
   const live = () => (S.data.accounts || []).filter((a) => !a.archived).sort((a, b) => (a.sort || 0) - (b.sort || 0));
   const acctOpts = (types) => live().filter((a) => !types || types.includes(a.type)).map((a) => [a.id, a.name]);
   const catOpts = (kind) => (S.data.categories || []).filter((c) => !kind || c.kind === kind).sort((a, b) => (a.sort || 0) - (b.sort || 0)).map((c) => [c.name, c.name]);
@@ -81,13 +83,16 @@
       fields: [
         { k: 'name', l: 'Name', t: 'text', req: true, wide: true, ph: 'HDFC savings, Axis credit card…' },
         { k: 'type', l: 'Type', t: 'select', opts: () => ACCOUNT_TYPES.map((x) => [x, x]), def: 'Bank' },
-        { k: 'opening_balance', l: (v) => (v.type === 'Credit' ? 'Amount owed at start' : 'Opening balance'), t: 'number', def: 0,
-          hint: (v) => (v.type === 'Credit' ? 'What you owed on this card on the day you start tracking.' : 'Balance on the day you start tracking.') },
+        { k: 'opening_balance', l: (v) => (v.type === 'Credit' ? 'Amount owed at start' : v.type === 'Loan' ? 'Loan outstanding at start' : 'Opening balance'), t: 'number', def: 0,
+          hint: (v) => (v.type === 'Credit' ? 'What you owed on this card on the day you start tracking.' : v.type === 'Loan' ? 'Principal still to repay on the day you start tracking.' : 'Balance on the day you start tracking.') },
+        { k: 'interest_rate', l: 'Interest rate (% a year)', t: 'number', scale: 100, show: (v) => ['Credit', 'Loan'].includes(v.type), hint: (v) => (v.type === 'Credit' ? 'Card interest is usually 36–45% a year. Used by the debt planner.' : 'Used for the payoff plan and prepayment savings.') },
+        { k: 'min_payment', l: (v) => (v.type === 'Loan' ? 'EMI' : 'Minimum payment a month'), t: 'number', show: (v) => ['Credit', 'Loan'].includes(v.type) },
         { k: 'credit_limit', l: 'Credit limit', t: 'number', show: (v) => v.type === 'Credit' },
         { k: 'limit_group', l: 'Shared limit name', t: 'text', list: () => [...new Set(live().map((a) => a.limit_group).filter(Boolean))], show: (v) => v.type === 'Credit',
           hint: () => 'Cards with the same name here share one limit. Leave empty if the card has its own limit.' },
         { k: 'statement_day', l: 'Statement day', t: 'number', min: 1, max: 31, show: (v) => v.type === 'Credit' },
         { k: 'due_day', l: 'Payment due day', t: 'number', min: 1, max: 31, show: (v) => v.type === 'Credit' },
+        { k: 'last4', l: 'Last 4 digits', t: 'text', ph: '1234', show: (v) => v.type !== 'Cash', hint: () => 'Of the card or account number. Used to match pasted bank SMS to this account.' },
         { k: 'archived', l: 'Hide this account (closed)', t: 'check', wide: true },
       ],
     },
@@ -97,15 +102,35 @@
         { k: 'date', l: 'Date', t: 'date', req: true, def: () => today() },
         { k: 'type', l: 'Type', t: 'select', opts: () => TX_TYPES.map((x) => [x, x]), def: 'Expense' },
         { k: 'description', l: 'Description', t: 'text', wide: true, req: true, ph: 'Swiggy, salary, rent…', list: () => [...new Set((S.data.transactions || []).map((t) => t.description).filter(Boolean))].slice(0, 300) },
-        { k: 'amount', l: 'Amount', t: 'number', req: true, min: 0.01 },
+        { k: 'currency', l: 'Currency', t: 'select', opts: () => CURRENCIES.map((c) => [c, c]), def: () => (S.profile && S.profile.currency) || 'INR' },
+        { k: 'original_amount', l: (v) => `Amount in ${v.currency}`, t: 'number', show: (v) => v.currency && v.currency !== base() },
+        { k: 'fx_rate', l: (v) => `1 ${v.currency} = ? ${base()}`, t: 'number', show: (v) => v.currency && v.currency !== base(), hint: () => 'Filled in with today’s live rate. You can change it.' },
+        { k: 'amount', l: (v) => (v.currency && v.currency !== base() ? `Amount in ${base()}` : 'Amount'), t: 'number', req: true, min: 0.01 },
         { k: 'category', l: 'Category', t: 'select', opts: (v) => [['', 'Choose…'], ...catOpts(TX_RULES[v.type] && TX_RULES[v.type].cat)], show: (v) => !!(TX_RULES[v.type] || {}).cat },
         { k: 'from_account_id', l: (v) => (TX_RULES[v.type] || {}).from || 'From', t: 'select', req: true,
           opts: (v) => [['', 'Choose…'], ...acctOpts(v.type === 'Card Bill Payment' ? ['Bank', 'Cash', 'Wallet'] : null)], show: (v) => !!(TX_RULES[v.type] || {}).from },
         { k: 'to_account_id', l: (v) => (TX_RULES[v.type] || {}).to || 'To', t: 'select', req: true,
           opts: (v) => [['', 'Choose…'], ...acctOpts(v.type === 'Card Bill Payment' ? ['Credit'] : null)], show: (v) => !!(TX_RULES[v.type] || {}).to },
+        { k: 'tags', l: 'Tags', t: 'text', wide: true, ph: 'trip-goa, office, reimbursable', list: () => allTags(), hint: () => 'Separate tags with commas.' },
+        { k: 'splits', l: 'Split across categories', t: 'splits', wide: true, show: (v) => ['Expense', 'Refund'].includes(v.type) },
+        { k: 'tax_section', l: 'Tax deduction', t: 'select', opts: () => [['', 'Not tax-deductible'], ...Object.keys(C.TAX_SECTIONS).map((x) => [x, x])], show: (v) => ['Expense', 'Investment', 'Transfer'].includes(v.type) },
+        { k: 'attachment_id', l: 'Receipt', t: 'file', wide: true },
         { k: 'notes', l: 'Notes', t: 'textarea', wide: true },
       ],
-      clean: (r) => { const rule = TX_RULES[r.type] || {}; if (!rule.from) r.from_account_id = null; if (!rule.to) r.to_account_id = null; if (!rule.cat) r.category = r.type === 'Transfer' || r.type === 'Card Bill Payment' ? 'Transfer / Payment' : r.type === 'Investment' ? 'Investment' : null; return r; },
+      onChange: async (v, key, ctx) => {
+        if (key === 'description' && !v.category && S.data.rules && S.data.rules.length) {
+          const hit = C.applyRules(S.data.rules, v);
+          if (hit) { if (hit.category) v.category = hit.category; if (hit.tags && !v.tags) v.tags = hit.tags; if (hit.type) v.type = hit.type; ctx.redraw(); }
+        }
+        if (key === 'currency' && v.currency !== base()) {
+          try { const r = await store.fx(v.currency, base()); v.fx_rate = r ? C.r2(1 / r * 10000) / 10000 : v.fx_rate; } catch (e) { ctx.error(e.message); }
+          if (v.original_amount && v.fx_rate) v.amount = C.convert(v.original_amount, v.fx_rate);
+          ctx.redraw();
+        }
+        if ((key === 'original_amount' || key === 'fx_rate') && v.original_amount && v.fx_rate) { v.amount = C.convert(v.original_amount, v.fx_rate); ctx.redraw(); }
+      },
+      clean: (r) => {
+        if (!r.currency || r.currency === base()) { r.currency = null; r.original_amount = null; r.fx_rate = null; } const rule = TX_RULES[r.type] || {}; if (!rule.from) r.from_account_id = null; if (!rule.to) r.to_account_id = null; if (!rule.cat) r.category = r.type === 'Transfer' || r.type === 'Card Bill Payment' ? 'Transfer / Payment' : r.type === 'Investment' ? 'Investment' : null; return r; },
     },
     card_bills: {
       title: 'card bill',
@@ -131,6 +156,8 @@
         { k: 'start_date', l: 'Start date', t: 'date' },
         { k: 'end_date', l: 'End date', t: 'date', hint: (v) => (v.kind === 'EMI' ? 'Date of the last EMI.' : 'Leave empty if it keeps renewing.') },
         { k: 'active', l: 'Active', t: 'check', def: true },
+        { k: 'auto_log', l: 'Add each charge to transactions automatically', t: 'check', wide: true, def: false,
+          hint: (v) => (v.kind === 'EMI' ? 'For EMIs, only turn this on if the principal isn’t already counted in a card or loan balance.' : 'Needs the day of month and the account it’s charged to.') },
         { k: 'notes', l: 'Notes', t: 'textarea', wide: true },
       ],
     },
@@ -146,6 +173,7 @@
         { k: 'monthly_sip', l: 'Monthly SIP', t: 'number', show: (v) => ['Mutual Fund', 'Stocks', 'NPS', 'Recurring Deposit', 'Other'].includes(v.type) },
         { k: 'start_date', l: 'Start date', t: 'date', req: (v) => v.type === 'Fixed Deposit' },
         { k: 'maturity_date', l: 'Maturity date', t: 'date' },
+        { k: 'tax_section', l: 'Tax deduction', t: 'select', opts: () => [['', 'Not tax-deductible'], ...Object.keys(C.TAX_SECTIONS).map((x) => [x, x])] },
         { k: 'notes', l: 'Notes', t: 'textarea', wide: true },
       ],
     },
@@ -166,6 +194,27 @@
       fields: [
         { k: 'category', l: 'Category', t: 'select', req: true, opts: () => [['', 'Choose…'], ...catOpts('expense')] },
         { k: 'monthly_limit', l: 'Monthly limit', t: 'number', req: true },
+        { k: 'rollover', l: 'Carry unused budget (or overspending) into next month', t: 'check', wide: true },
+      ],
+    },
+    goals: {
+      title: 'goal',
+      fields: [
+        { k: 'name', l: 'Goal', t: 'text', req: true, wide: true, ph: 'Emergency fund, Goa trip, house down payment…' },
+        { k: 'target', l: 'Target amount', t: 'number', req: true },
+        { k: 'saved', l: 'Saved so far', t: 'number', def: 0 },
+        { k: 'target_date', l: 'Target date', t: 'date' },
+        { k: 'account_id', l: 'Kept in', t: 'select', opts: () => [['', 'Not set'], ...acctOpts(['Bank', 'Cash', 'Wallet'])] },
+        { k: 'notes', l: 'Notes', t: 'textarea', wide: true },
+      ],
+    },
+    rules: {
+      title: 'rule',
+      fields: [
+        { k: 'match_text', l: 'If the description contains', t: 'text', req: true, wide: true, ph: 'swiggy, zomato', hint: () => 'Separate words with commas. Capital letters don’t matter.' },
+        { k: 'category', l: 'Set category to', t: 'select', opts: () => [['', 'Don’t change'], ...catOpts()] },
+        { k: 'type', l: 'Set type to', t: 'select', opts: () => [['', 'Don’t change'], ...TX_TYPES.map((x) => [x, x])] },
+        { k: 'tags', l: 'Add tags', t: 'text', wide: true, ph: 'food, delivery' },
       ],
     },
     categories: {
@@ -173,10 +222,12 @@
       fields: [
         { k: 'name', l: 'Name', t: 'text', req: true },
         { k: 'kind', l: 'Used for', t: 'select', opts: () => [['expense', 'Spending'], ['income', 'Income']], def: 'expense' },
+        { k: 'grp', l: '50/30/20 group', t: 'select', opts: () => [['', 'Automatic'], ['Needs', 'Needs'], ['Wants', 'Wants'], ['Savings', 'Savings']], show: (v) => v.kind === 'expense' },
       ],
     },
   };
   const val = (x, v) => (typeof x === 'function' ? x(v) : x);
+  const base = () => (S.profile && S.profile.currency) || 'INR';
 
   // ---------- modal form ----------
   const dlg = $('#dlg');
@@ -186,7 +237,9 @@
     const v = {};
     spec.fields.forEach((f) => { v[f.k] = row && row[f.k] !== undefined ? row[f.k] : val(f.def, v); if (v[f.k] === undefined) v[f.k] = null; });
     if (row) Object.assign(v, row);
-    const draw = () => {
+    let drawing = false;
+    const draw = () => { if (drawing) return; drawing = true; try { drawInner(); } finally { drawing = false; } };
+    const drawInner = () => {
       const body = spec.fields.filter((f) => !f.show || f.show(v)).map((f) => {
         const id = 'f_' + f.k, lab = esc(val(f.l, v)), req = val(f.req, v) ? ' required' : '';
         const hint = f.hint ? `<span class="hint">${esc(val(f.hint, v))}</span>` : '';
@@ -196,6 +249,18 @@
         if (f.t === 'check') return `<label class="f${wide}" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="${id}" data-k="${f.k}" ${cur ? 'checked' : ''}> ${lab}</label>`;
         if (f.t === 'select') return `<label class="f${wide}">${lab}<select id="${id}" data-k="${f.k}"${req}>${val(f.opts, v).map(([o, t]) => `<option value="${esc(o)}" ${String(o) === String(cur ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>${hint}</label>`;
         if (f.t === 'textarea') return `<label class="f${wide}">${lab}<textarea id="${id}" data-k="${f.k}" rows="2">${esc(cur)}</textarea>${hint}</label>`;
+        if (f.t === 'splits') {
+          const sp = Array.isArray(cur) ? cur : C.parseSplits({ splits: cur });
+          const used = sp.reduce((a, x) => a + C.num(x.amount), 0);
+          return `<div class="f wide splits"><span class="f-label">${lab}</span>${sp.map((x, i) => `<div class="split-row"><select data-split-cat="${i}" aria-label="Category">${catOpts('expense').map(([o, t]) => `<option ${o === x.category ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+            <input type="number" step="any" inputmode="decimal" data-split-amt="${i}" value="${esc(x.amount)}" aria-label="Amount"><button type="button" class="link" data-split-del="${i}">Remove</button></div>`).join('')}
+            <div class="row"><button type="button" class="btn ghost small" data-split-add>${sp.length ? 'Add another part' : 'Split this amount'}</button>${sp.length ? `<span class="hint">${v.amount && used < v.amount ? money(v.amount - used) + ' left goes to ' + esc(v.category || 'the main category') : used > (v.amount || 0) ? '<span class="neg">Parts add up to more than the amount</span>' : 'Fully split'}</span>` : '<span class="hint">For one bill that covers several categories, like groceries and household items.</span>'}</div></div>`;
+        }
+        if (f.t === 'file') {
+          const has = cur && store.fileUrl;
+          return `<div class="f wide"><span class="f-label">${lab}</span><div class="row">${has ? `<a href="${esc(store.fileUrl(cur))}" target="_blank" rel="noopener" class="btn ghost small">View receipt</a><button type="button" class="link" data-file-del>Remove</button>` : ''}
+            ${store.upload ? `<label class="btn ghost small" style="cursor:pointer">${has ? 'Replace' : 'Attach photo or PDF'}<input type="file" accept="image/*,application/pdf" data-file-in hidden></label><span class="hint" data-file-state></span>` : '<span class="hint">Receipts can be attached on the live site.</span>'}</div></div>`;
+        }
         const type = f.t === 'number' ? 'number" step="any" inputmode="decimal' : f.t;
         const shown = f.t === 'month' && cur ? String(cur).slice(0, 7) : cur;
         const list = f.list ? `<datalist id="dl_${f.k}">${val(f.list, v).map((o) => `<option value="${esc(o)}">`).join('')}</datalist>` : '';
@@ -206,12 +271,33 @@
         <div class="modal-body"><div class="form-grid">${body}</div><p class="hint err-line neg" aria-live="polite"></p></div>
         <div class="modal-foot"><div>${!isNew && !opts.noDelete ? '<button type="button" class="btn ghost" data-del>Delete</button>' : ''}</div>
         <div class="row"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" type="submit">${isNew ? 'Add ' + spec.title : 'Save changes'}</button></div></div></form>`;
+      const ctx = { redraw: () => { const a = document.activeElement && document.activeElement.id; draw(); const el = a && $('#' + a, dlg); if (el) el.focus(); }, error: (m) => { const e = $('.err-line', dlg); if (e) e.textContent = m; } };
       $$('[data-k]', dlg).forEach((inp) => inp.addEventListener('input', () => read(inp)));
-      $$('[data-k]', dlg).forEach((inp) => inp.addEventListener('change', () => {
-        $$('[data-k]', dlg).forEach(read);
+      $$('[data-k]', dlg).forEach((inp) => inp.addEventListener('change', async () => {
+        if (drawing || !inp.isConnected) return;
+        $$('[data-k]', dlg).forEach(read); readSplits();
         const f = spec.fields.find((x) => x.k === inp.dataset.k);
-        if (spec.fields.some((x) => x.show || typeof x.l === 'function' || typeof x.opts === 'function') && ['select', 'check'].includes(f.t)) { const focus = inp.dataset.k; draw(); const el = $('#f_' + focus, dlg); if (el) el.focus(); }
+        if (spec.onChange) await spec.onChange(v, f.k, ctx);
+        if (spec.fields.some((x) => x.show || typeof x.l === 'function' || typeof x.opts === 'function' || x.t === 'splits') && (['select', 'check'].includes(f.t) || f.k === 'amount')) ctx.redraw();
       }));
+      const readSplits = () => { if (!$('.splits', dlg)) return; v.splits = $$('[data-split-cat]', dlg).map((sel) => ({ category: sel.value, amount: C.num($(`[data-split-amt="${sel.dataset.splitCat}"]`, dlg).value) })); };
+      $$('[data-split-cat],[data-split-amt]', dlg).forEach((el) => el.addEventListener('change', () => { if (drawing || !el.isConnected) return; $$('[data-k]', dlg).forEach(read); readSplits(); ctx.redraw(); }));
+      $$('[data-split-del]', dlg).forEach((b) => b.addEventListener('click', () => { $$('[data-k]', dlg).forEach(read); readSplits(); v.splits.splice(+b.dataset.splitDel, 1); draw(); }));
+      const addSplit = $('[data-split-add]', dlg);
+      if (addSplit) addSplit.addEventListener('click', () => {
+        $$('[data-k]', dlg).forEach(read); readSplits(); v.splits = v.splits || [];
+        const used = v.splits.reduce((a, x) => a + C.num(x.amount), 0);
+        v.splits.push({ category: (catOpts('expense').find(([c]) => c !== v.category) || [''])[0], amount: v.amount ? C.r2(Math.max(0, v.amount - used) / (v.splits.length ? 1 : 2)) : 0 });
+        if (v.splits.length === 1) v.splits.unshift({ category: v.category || catOpts('expense')[0][0], amount: C.r2(C.num(v.amount) - v.splits[0].amount) });
+        draw();
+      });
+      const fileIn = $('[data-file-in]', dlg);
+      if (fileIn) fileIn.addEventListener('change', async () => {
+        const file = fileIn.files[0]; if (!file) return;
+        const st = $('[data-file-state]', dlg); st.textContent = 'Uploading…';
+        try { $$('[data-k]', dlg).forEach(read); readSplits(); const r = await store.upload(file); v.attachment_id = r.id; draw(); toast('Receipt attached'); } catch (e) { st.textContent = ''; ctx.error(e.message); }
+      });
+      const fileDel = $('[data-file-del]', dlg); if (fileDel) fileDel.addEventListener('click', () => { $$('[data-k]', dlg).forEach(read); readSplits(); v.attachment_id = null; draw(); });
       $$('[data-close]', dlg).forEach((b) => b.addEventListener('click', () => dlg.close()));
       const del = $('[data-del]', dlg);
       if (del) del.addEventListener('click', async () => {
@@ -220,7 +306,9 @@
       });
       $('form', dlg).addEventListener('submit', async (ev) => {
         ev.preventDefault();
-        $$('[data-k]', dlg).forEach(read);
+        $$('[data-k]', dlg).forEach(read); readSplits();
+        if (Array.isArray(v.splits)) { v.splits = v.splits.filter((x) => x.category && C.num(x.amount) > 0); if (!v.splits.length) v.splits = null;
+          else if (v.splits.reduce((a, x) => a + C.num(x.amount), 0) > C.num(v.amount) + 0.004) { $('.err-line', dlg).textContent = 'The split parts add up to more than the amount.'; return; } }
         const visible = spec.fields.filter((f) => !f.show || f.show(v));
         const missing = visible.filter((f) => val(f.req, v) && (v[f.k] === null || v[f.k] === ''));
         if (missing.length) { $('.err-line', dlg).textContent = 'Fill in: ' + missing.map((f) => val(f.l, v)).join(', ') + '.'; $('#f_' + missing[0].k, dlg).focus(); return; }
@@ -240,6 +328,7 @@
     };
     const read = (inp) => {
       const f = spec.fields.find((x) => x.k === inp.dataset.k);
+      if (!f) return;
       let x;
       if (f.t === 'check') x = inp.checked;
       else if (f.t === 'number') x = inp.value === '' ? null : (f.scale ? +inp.value / f.scale : +inp.value);
@@ -257,12 +346,27 @@
     S.data = await store.loadAll();
     render();
   }
+  // Once per sign-in: add due EMIs/subscriptions marked automatic, and save this month's net worth for the timeline.
+  async function afterLoad() {
+    try {
+      if (store.autolog) { const r = await store.autolog(); if (r && r.added) { S.data = await store.loadAll(); toast(`${r.added} EMI/subscription ${r.added === 1 ? 'entry' : 'entries'} added automatically`); } }
+      if (store.snapshot && bookRole() === 'owner' && (S.data.accounts || []).length) {
+        const s = C.summary(S.data, today());
+        await store.snapshot({ month: thisMonth(), assets: s.assets, obligations: s.obligations, net_worth: s.netWorth, liquid: s.liquid, invested: s.invested });
+        const snaps = S.data.snapshots || (S.data.snapshots = []);
+        const cur = snaps.find((x) => x.month === thisMonth());
+        const row = { month: thisMonth(), assets: s.assets, obligations: s.obligations, net_worth: s.netWorth, liquid: s.liquid, invested: s.invested };
+        if (cur) Object.assign(cur, row); else snaps.push(row);
+      }
+    } catch (e) { console.warn(e); }
+  }
+  const bookRole = () => (S.data && S.data._book && S.data._book.role) || 'owner';
 
   // ---------- routing ----------
   const NAV = [
     ['dashboard', 'Overview'], ['transactions', 'Transactions'], ['accounts', 'Accounts & cards'], ['bills', 'Card bills'],
-    ['recurring', 'EMIs & subscriptions'], ['investments', 'Investments'], ['people', 'Lent & borrowed'], ['budget', 'Budget'],
-    ['analytics', 'Analysis'], ['settings', 'Settings'],
+    ['recurring', 'EMIs & subscriptions'], ['debt', 'Debt & loans'], ['budget', 'Budget'], ['goals', 'Goals'], ['investments', 'Investments'],
+    ['people', 'Lent & borrowed'], ['analytics', 'Analysis'], ['planning', 'Planning & tax'], ['settings', 'Settings'],
   ];
   const MOBILE_NAV = [['dashboard', 'Overview'], ['transactions', 'Entries'], ['accounts', 'Accounts'], ['budget', 'Budget'], ['analytics', 'Analysis'], ['more', 'More']];
   function parseRoute() {
@@ -306,18 +410,44 @@
   function destroyCharts() { S.charts.forEach((c) => c.destroy()); S.charts = []; }
   const empty = (msg, btnLabel, table) => `<div class="empty"><p>${msg}</p>${btnLabel ? `<button class="btn" data-add="${table}">${btnLabel}</button>` : ''}</div>`;
 
+  // Re-entrancy guard: replacing the page can fire blur/change on the input being removed.
   function render() {
+    if (S.rendering) return;
+    S.rendering = true;
+    try { renderInner(); } finally { S.rendering = false; }
+  }
+  function renderInner() {
     destroyCharts();
     if (S.route === 'reset' && (S.params.token || S.session)) return renderReset();
     if (!S.session) return renderAuth();
     const views = { dashboard: vDashboard, transactions: vTransactions, accounts: vAccounts, bills: vBills, recurring: vRecurring, investments: vInvestments,
       people: vPeople, budget: vBudget, analytics: vAnalytics, settings: vSettings, more: vMore };
     shell('');
-    try { (views[S.route] || vDashboard)(); } catch (e) { fail(e); }
+    const X = window.TU || {};
+    try {
+      const fn = (X.views && X.views[S.route]) || views[S.route] || vDashboard;
+      fn();
+      if (X.after && X.after[S.route]) X.after[S.route]();
+    } catch (e) { fail(e); }
     wireCommon();
     document.title = `${(NAV.find((n) => n[0] === S.route) || ['', 'Overview'])[1]} · ${APP}`;
   }
-  const main = (h) => { $('#main').innerHTML = h; };
+  const main = (h) => { $('#main').innerHTML = topbar() + h; wireTopbar(); };
+  // Top bar: which book you're looking at, privacy mode and lock.
+  function topbar() {
+    const books = S.books && S.books.shared && S.books.shared.length ? S.books : null;
+    const role = bookRole();
+    return `<div class="topbar">${books ? `<label class="book-switch"><span class="hint">Book</span><select data-book aria-label="Whose finances to show"><option value="">${esc(books.own.name)} (you)</option>${books.shared.map((b) => `<option value="${esc(b.owner_id)}" ${S.book === b.owner_id ? 'selected' : ''}>${esc(b.full_name || b.email)}${b.role === 'viewer' ? ' (view only)' : ''}</option>`).join('')}</select></label>` : ''}
+      ${role !== 'owner' ? `<span class="tag ${role === 'viewer' ? 'amber' : 'green'}">${role === 'viewer' ? 'View only' : 'Shared with you'}</span>` : ''}
+      <span style="flex:1"></span>
+      <button class="icon-btn" data-privacy aria-pressed="${document.body.classList.contains('privacy')}" title="Hide amounts (privacy mode)">${document.body.classList.contains('privacy') ? 'Show amounts' : 'Hide amounts'}</button>
+      ${window.TU && window.TU.lock && window.TU.lock.enabled() ? '<button class="icon-btn" data-lock title="Lock TallyUp">Lock</button>' : ''}</div>`;
+  }
+  function wireTopbar() {
+    const p = $('[data-privacy]'); if (p) p.addEventListener('click', () => { const on = !document.body.classList.contains('privacy'); document.body.classList.toggle('privacy', on); try { localStorage.setItem('tu-privacy', on ? '1' : ''); } catch (e) { /* */ } render(); });
+    const l = $('[data-lock]'); if (l) l.addEventListener('click', () => window.TU.lock.lockNow());
+    const b = $('[data-book]'); if (b) b.addEventListener('change', async () => { S.book = b.value || null; try { sessionStorage.setItem('tu-book', S.book || ''); } catch (e) { /* */ } store.setBook && store.setBook(S.book); S.data = await store.loadAll(); location.hash = '#/dashboard'; render(); });
+  }
 
   // ---------- overview ----------
   function vDashboard() {
@@ -393,17 +523,18 @@
     const q = (F.q || '').toLowerCase();
     const rows = all.filter((t) => (!F.month || (t.date || '').startsWith(F.month)) && (!F.type || t.type === F.type) && (!F.cat || t.category === F.cat) &&
       (!F.account || t.from_account_id === F.account || t.to_account_id === F.account) &&
-      (!q || [t.description, t.notes, t.category, acctName(t.from_account_id), acctName(t.to_account_id), t.amount].join(' ').toLowerCase().includes(q)));
+      (!F.tag || String(t.tags || '').split(',').map((x) => x.trim()).includes(F.tag)) &&
+      (!q || [t.description, t.notes, t.category, t.tags, acctName(t.from_account_id), acctName(t.to_account_id), t.amount].join(' ').toLowerCase().includes(q)));
     const out = rows.filter((t) => t.type === 'Expense').reduce((s, t) => s + +t.amount, 0) - rows.filter((t) => t.type === 'Refund').reduce((s, t) => s + +t.amount, 0);
     const inc = rows.filter((t) => t.type === 'Income').reduce((s, t) => s + +t.amount, 0);
     const sel = (k, opts, label) => `<select data-f="${k}" aria-label="${label}"><option value="">${label}</option>${opts.map(([v, t]) => `<option value="${esc(v)}" ${F[k] === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
     const shownRows = rows.slice(0, 500);
     main(head('Transactions', `${rows.length} ${rows.length === 1 ? 'entry' : 'entries'}${rows.length !== all.length ? ` of ${all.length}` : ''}. Click a row to edit it.`,
-      `<button class="btn ghost" data-import>Import CSV</button><button class="btn ghost" data-export>Export CSV</button>${addTxBtn}`) + `
+      `<button class="btn ghost" data-import-menu>Import</button><button class="btn ghost" data-export>Export CSV</button>${addTxBtn}`) + `
       <div class="filters">
         <input type="search" data-f="q" placeholder="Search description, notes, amount" value="${esc(F.q || '')}" aria-label="Search" style="min-width:240px">
         ${sel('month', months.map((m) => [m, fmonth(m)]), 'All months')}${sel('type', TX_TYPES.map((x) => [x, x]), 'All types')}
-        ${sel('cat', catOpts(), 'All categories')}${sel('account', acctOpts().concat((S.data.accounts || []).filter((a) => a.archived).map((a) => [a.id, a.name + ' (hidden)'])), 'All accounts')}
+        ${sel('cat', catOpts(), 'All categories')}${allTags().length ? sel('tag', allTags().map((x) => [x, '#' + x]), 'All tags') : ''}${sel('account', acctOpts().concat((S.data.accounts || []).filter((a) => a.archived).map((a) => [a.id, a.name + ' (hidden)'])), 'All accounts')}
         ${Object.values(F).some(Boolean) ? '<button class="link" data-clear>Clear filters</button>' : ''}
       </div>
       ${all.length ? `<div class="panel" style="padding:4px 8px"><div class="table-wrap"><table class="ledger">
@@ -412,7 +543,12 @@
           const isIn = ['Income', 'Refund'].includes(t.type);
           const fa = acctName(t.from_account_id), ta = acctName(t.to_account_id);
           const acc = fa && ta ? `${esc(fa)} → ${esc(ta)}` : esc(fa || ta) || '<span class="muted">—</span>';
-          return `<tr class="clickable" data-edit="transactions:${t.id}"><td style="white-space:nowrap">${fdate(t.date)}</td><td>${esc(t.description)}${t.notes ? `<span class="sub">${esc(t.notes)}</span>` : ''}</td>
+          const sp = C.parseSplits(t);
+          const extras = [t.tags ? String(t.tags).split(',').map((x) => x.trim()).filter(Boolean).map((x) => `<span class="tag">#${esc(x)}</span>`).join(' ') : '',
+            sp.length ? `<span class="tag">Split ${sp.length + (C.num(t.amount) - sp.reduce((a, x) => a + C.num(x.amount), 0) > 0.004 ? 1 : 0)} ways</span>` : '',
+            t.tax_section ? `<span class="tag green">${esc(t.tax_section)}</span>` : '', t.attachment_id && store.fileUrl ? `<a class="tag amber" href="${esc(store.fileUrl(t.attachment_id))}" target="_blank" rel="noopener">Receipt</a>` : '',
+            t.currency && t.original_amount ? `<span class="tag">${esc(t.currency)} ${esc(t.original_amount)}</span>` : '', t.recurring_id ? '<span class="tag">Auto</span>' : ''].filter(Boolean).join(' ');
+          return `<tr class="clickable" data-edit="transactions:${t.id}"><td style="white-space:nowrap">${fdate(t.date)}</td><td>${esc(t.description)}${t.notes ? `<span class="sub">${esc(t.notes)}</span>` : ''}${extras ? `<span class="sub tags">${extras}</span>` : ''}</td>
             <td>${t.type === 'Expense' ? esc(t.category || '') : `<span class="tag ${isIn ? 'green' : ''}">${esc(t.type)}</span> ${t.type === 'Refund' || t.type === 'Income' ? esc(t.category || '') : ''}`}</td><td>${acc}</td>
             <td class="amt ${isIn ? 'pos' : ''}">${isIn ? '+' : ''}${money(t.amount)}</td></tr>`;
         }).join('')}</tbody>
@@ -426,7 +562,7 @@
     }));
     const clear = $('[data-clear]'); if (clear) clear.addEventListener('click', () => { S.txFilter = {}; history.replaceState(null, '', '#/transactions'); S.params = {}; render(); });
     $('[data-export]').addEventListener('click', () => downloadCSV(rows));
-    $('[data-import]').addEventListener('click', () => $('#csvfile').click());
+    $('[data-import-menu]').addEventListener('click', () => (window.TU && window.TU.openImport ? window.TU.openImport() : $('#csvfile').click()));
     $('#csvfile').addEventListener('change', (e) => importCSV(e.target.files[0]));
   }
   const csvCell = (v) => { const s = String(v === null || v === undefined ? '' : v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
@@ -522,12 +658,17 @@
   }
 
   // ---------- EMIs & subscriptions ----------
+  const priceTag = (r) => {
+    if (r.previous_amount === null || r.previous_amount === undefined || !r.price_changed_at || C.daysBetween(r.price_changed_at, today()) > 90) return '';
+    const up = C.num(r.amount) > C.num(r.previous_amount);
+    return ` <span class="tag ${up ? 'red' : 'green'}" title="Changed on ${fdate(r.price_changed_at)}">Price ${up ? 'up' : 'down'} from ${money(r.previous_amount)}</span>`;
+  };
   function vRecurring() {
     const items = (S.data.recurring || []).map((r) => ({ r, v: C.recurringView(r, today()) }));
     const act = items.filter((x) => !x.v.ended);
     const tbl = (list, title) => list.length ? `<section class="panel" style="margin-bottom:22px"><div class="panel-head"><h2>${title}</h2><span class="muted">${money(list.filter((x) => !x.v.ended && x.v.monthly).reduce((s, x) => s + x.v.monthly, 0))} a month</span></div><div class="table-wrap"><table class="ledger">
       <thead><tr><th>Name</th><th class="amt">Amount</th><th>Charged</th><th>Next charge</th><th>Ends</th><th class="amt">Months left</th><th>Account</th></tr></thead><tbody>
-      ${list.sort((a, b) => (a.v.ended - b.v.ended) || (a.v.next || '9').localeCompare(b.v.next || '9')).map(({ r, v }) => `<tr class="clickable" data-edit="recurring:${r.id}"><td><b>${esc(r.name)}</b>${v.ended ? ' <span class="tag">Ended</span>' : ''}${r.notes ? `<span class="sub">${esc(r.notes)}</span>` : ''}</td>
+      ${list.sort((a, b) => (a.v.ended - b.v.ended) || (a.v.next || '9').localeCompare(b.v.next || '9')).map(({ r, v }) => `<tr class="clickable" data-edit="recurring:${r.id}"><td><b>${esc(r.name)}</b>${v.ended ? ' <span class="tag">Ended</span>' : ''}${r.auto_log ? ' <span class="tag green">Auto-added</span>' : ''}${priceTag(r)}${r.notes ? `<span class="sub">${esc(r.notes)}</span>` : ''}</td>
         <td class="amt">${money(r.amount)}</td><td>${esc(r.frequency || 'Monthly')}${r.debit_day ? `, day ${r.debit_day}` : ''}</td><td>${v.next ? fdate(v.next) : '—'}</td><td>${r.end_date ? fdate(r.end_date) : '<span class="muted">Ongoing</span>'}</td>
         <td class="amt">${v.monthsLeft === null ? '—' : v.monthsLeft}</td><td>${esc(acctName(r.account_id)) || '<span class="muted">—</span>'}</td></tr>`).join('')}
       </tbody></table></div></section>` : '';
@@ -680,7 +821,7 @@
       <section class="panel"><div class="panel-head"><h2>Profile</h2></div><form class="stack" data-profile style="gap:12px">
         <label class="f">Your name<input name="full_name" value="${esc((S.profile && S.profile.full_name) || '')}"></label>
         <label class="f">Email<input value="${esc(S.session.user.email || '')}" disabled></label>
-        <label class="f">Currency<select name="currency">${['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'AUD', 'CAD'].map((c) => `<option ${((S.profile && S.profile.currency) || 'INR') === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+        <label class="f">Main currency<select name="currency">${['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'AUD', 'CAD'].map((c) => `<option ${((S.profile && S.profile.currency) || 'INR') === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
         <div><button class="btn">Save profile</button></div></form>
         ${store.mode === 'live' ? `<h3 style="margin:22px 0 8px">Change password</h3><form class="row" data-pw><input type="password" name="pw" minlength="8" placeholder="New password, 8+ characters" autocomplete="new-password" required style="flex:1"><button class="btn ghost">Update password</button></form>` : ''}
       </section>
@@ -770,6 +911,7 @@
       const fd = new FormData(e.target), btn = $('button', e.target), err = $('.err-line');
       btn.disabled = true; err.textContent = '';
       try {
+        if (window.TU) window.TU.justSignedIn = true;
         if (mode === 'signin') await store.signIn(fd.get('email'), fd.get('password'));
         else if (mode === 'signup') {
           const r = await store.signUp(fd.get('email'), fd.get('password'), fd.get('name'));
@@ -808,15 +950,28 @@
     try {
       S.profile = await store.profile(session.user.id);
       setCurrency();
+      if (store.books) {
+        try { S.books = await store.books(); } catch (e) { S.books = null; }
+        let saved = ''; try { saved = sessionStorage.getItem('tu-book') || ''; } catch (e) { /* */ }
+        if (saved && S.books && S.books.shared.some((b) => b.owner_id === saved)) { S.book = saved; store.setBook(saved); } else { S.book = null; store.setBook(null); }
+      }
       S.data = await store.loadAll();
+      await afterLoad();
       parseRoute(); render();
+      if (window.TU && window.TU.lock) window.TU.lock.onSignIn(session.user);
     } catch (e) { fail(e); } finally { S.loading = false; }
   }
   document.addEventListener('keydown', (e) => {
     if (e.key === 'n' && S.session && S.data && !dlg.open && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !e.metaKey && !e.ctrlKey) { e.preventDefault(); openForm('transactions', null); }
   });
+  try { if (localStorage.getItem('tu-privacy')) document.body.classList.add('privacy'); } catch (e) { /* */ }
   parseRoute();
   store.onAuth((s, e) => onSession(s, e));
+  window.TU = Object.assign(window.TU || {}, {
+    S, C, store, CFG, APP, $, $$, esc, money, money0, pct, fdate, fmonth, signed, acctName, live, acctOpts, catOpts, allTags, base, today, thisMonth,
+    toast, fail, reload, render, openForm, FORMS, head, main, empty, meter, chart, PALETTE, rupeeTick, tipMoney, download, csvCell, parseCSV, addTxBtn, bookRole,
+    TX_TYPES, MONTHS, budgetLine, destroyCharts, authLayout,
+  });
   function renderSetup(reconnect) {
     authLayout(`<h2>${reconnect ? 'Reconnect the database' : 'Finish setting up'}</h2><p class="muted" style="margin:0">${reconnect ? 'The database password was changed in hPanel, so the site can’t open the database. Enter the current password of the <b>u250373472_tallyup</b> database. Your data is safe.' : 'This is a one-time step for the site owner. Enter the password of the <b>u250373472_tallyup</b> database. You can see or change it in hPanel → Databases.'}</p>
       <form class="stack" style="gap:12px" data-setup><label class="f">Database password<input type="password" name="pw" required autocomplete="off"></label><button class="btn">Set up TallyUp</button></form><p class="neg err-line" aria-live="polite" style="margin:0"></p>`);

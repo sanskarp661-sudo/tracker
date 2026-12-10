@@ -43,6 +43,45 @@ Once `config.php` is in place, the yellow "Demo mode" note disappears and accoun
 ### Alternative: Supabase
 `supabase/schema.sql` and the Supabase settings in `assets/config.js` still work. To use them, set `API_URL` to `''` and fill in `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
 
+
+## Features
+- **Accounts:** bank accounts, credit cards (with shared limits), loans, cash and wallets. Every balance is worked out from its transactions.
+- **Transactions:**
+  - Tags, splits across several categories, receipt photos or PDFs, and foreign currency at live exchange rates.
+  - Tax tags, such as 80C or 80D.
+  - Imports from bank SMS (UPI and card alerts) and from CSV or OFX statements, with a preview that flags possible duplicates.
+  - Auto-categorise rules.
+- **Recurring payments:** card bills; EMIs and subscriptions with optional automatic entries; renewal reminders and price-change alerts.
+- **Budgets:** three ways to budget:
+  - Category limits, with rollover.
+  - Zero-based budgeting.
+  - 50/30/20.
+
+  Alerts show at 75%, 90% and 100% of a budget.
+- **Debt:** snowball vs avalanche payoff planner; card-limit use (flagged above 30%); loan schedule with prepayment savings; EMI calculator.
+- **Goals:** savings goals, with the monthly amount needed to reach each one.
+- **Investments:** current value (FD interest worked out automatically), asset allocation, CAGR and portfolio XIRR.
+- **Lent & borrowed:** netted per person, plus "split a bill".
+- **Analysis:**
+  - Income vs spending trend and category breakdowns.
+  - Top places you spent.
+  - Net worth timeline.
+  - Cash-flow (Sankey) diagram and spending heatmap.
+- **Planning:** FIRE calculator; tax deduction report for the financial year, with CSV export.
+- **Sharing and security:**
+  - Shared household books, view-only or editor.
+  - Privacy mode that blurs amounts.
+  - App lock with a PIN, plus fingerprint or face where the device supports it.
+  - Email alerts.
+  - Encrypted daily backups.
+  - Excel, CSV and JSON exports.
+
+## Daily job (email alerts, automatic EMI entries, backups)
+In hPanel, go to Advanced → Cron Jobs and add a PHP job that runs once a day. Use the command shown in TallyUp → Settings → Alerts. It looks like this:
+`/usr/bin/php /home/<user>/domains/sanskar.pro/public_html/tallyup/api/cron.php`
+
+Database changes for new features are applied automatically the next time the site is opened.
+
 ## Demo mode
 If neither `API_URL` nor `SUPABASE_URL` is set, the site runs in demo mode. Data stays in that browser only, and "Load sample data" fills it with made-up entries. This mode is for trying the site out, not for real users.
 

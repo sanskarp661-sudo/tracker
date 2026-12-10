@@ -34,7 +34,7 @@
   const num = (x) => (x === null || x === undefined || x === '' || isNaN(+x) ? 0 : +x);
 
   // ---------- accounts ----------
-  const LIABILITY_TYPES = ['Credit'];
+  const LIABILITY_TYPES = ['Credit', 'Loan'];
   function accountBalances(accounts, txns) {
     const bal = {};
     for (const a of accounts) bal[a.id] = num(a.opening_balance);
@@ -174,8 +174,11 @@
       if (monthKey(t.date) !== mk) continue;
       const a = num(t.amount);
       if (t.type === 'Income') income += a;
-      if (t.type === 'Expense') { expense += a; byCategory[t.category || 'Uncategorised'] = (byCategory[t.category || 'Uncategorised'] || 0) + a; }
-      if (t.type === 'Refund') { expense -= a; byCategory[t.category || 'Uncategorised'] = (byCategory[t.category || 'Uncategorised'] || 0) - a; }
+      if (t.type === 'Expense' || t.type === 'Refund') {
+        const sign = t.type === 'Expense' ? 1 : -1;
+        expense += sign * a;
+        for (const [cat, amt] of categoryParts(t)) byCategory[cat] = (byCategory[cat] || 0) + sign * amt;
+      }
     }
     for (const k in byCategory) byCategory[k] = r2(byCategory[k]);
     return { income: r2(income), expense: r2(expense), saved: r2(income - expense), byCategory };
@@ -220,6 +223,252 @@
     return Object.entries(map).map(([name, total]) => ({ name, total: r2(total) })).sort((a, b) => b.total - a.total);
   }
 
+
+  // ---------- split transactions ----------
+  // A transaction can carry splits: [{category, amount}]. Parts that don't add up fall back to the main category.
+  function parseSplits(t) {
+    let sp = t.splits;
+    if (typeof sp === 'string') { try { sp = JSON.parse(sp); } catch (e) { sp = null; } }
+    return Array.isArray(sp) ? sp.filter((x) => x && x.category && num(x.amount) > 0) : [];
+  }
+  function categoryParts(t) {
+    const a = num(t.amount), sp = parseSplits(t);
+    if (!sp.length) return [[t.category || 'Uncategorised', a]];
+    const used = sp.reduce((s, x) => s + num(x.amount), 0);
+    const parts = sp.map((x) => [x.category, num(x.amount)]);
+    if (a - used > 0.004) parts.push([t.category || 'Uncategorised', r2(a - used)]);
+    return parts;
+  }
+
+  // ---------- budgets with rollover and frameworks ----------
+  // Rollover: unused budget carries into the next month; overspending is taken off next month (looks back up to 12 months).
+  function budgetViewRollover(budgets, txns, mk) {
+    const cache = {};
+    const spentIn = (m) => (cache[m] = cache[m] || monthFlows(txns, m).byCategory);
+    return budgets.map((b) => {
+      const limit = num(b.monthly_limit);
+      const spent = r2(spentIn(mk)[b.category] || 0);
+      let carry = 0;
+      if (b.rollover && limit) {
+        const months = [];
+        for (let i = 12; i >= 1; i--) months.push(monthKey(addMonths(toDate(mk + '-01'), -i)));
+        const firstSpend = (txns || []).reduce((m, t) => (t.date && (!m || t.date < m) ? t.date : m), null);
+        for (const m of months) {
+          if (!firstSpend || m < firstSpend.slice(0, 7)) continue;
+          carry = carry + limit - (spentIn(m)[b.category] || 0);
+        }
+        carry = r2(carry);
+      }
+      const available = r2(limit + carry);
+      return { ...b, spent, carry, available, remaining: r2(available - spent), used: available > 0 ? spent / available : limit ? (spent > 0 ? 1.01 : 0) : null };
+    });
+  }
+  const DEFAULT_GROUPS = { 'Rent': 'Needs', 'Groceries': 'Needs', 'Bills & Utilities': 'Needs', 'Health': 'Needs', 'Fuel & Transport': 'Needs', 'EMI': 'Needs', 'Education': 'Needs',
+    'Food & Dining': 'Wants', 'Shopping': 'Wants', 'Entertainment': 'Wants', 'Travel': 'Wants', 'Personal Care': 'Wants', 'Subscriptions': 'Wants', 'Gifts & Donations': 'Wants', 'Business': 'Needs', 'Other Expense': 'Wants' };
+  function groupOfCategory(name, categories) {
+    const c = (categories || []).find((x) => x.name === name);
+    return (c && c.grp) || DEFAULT_GROUPS[name] || 'Wants';
+  }
+  // 50/30/20: needs, wants, and savings (income minus spending) against income.
+  function rule503020(txns, categories, mk) {
+    const f = monthFlows(txns, mk);
+    const g = { Needs: 0, Wants: 0 };
+    for (const [c, v] of Object.entries(f.byCategory)) { const k = groupOfCategory(c, categories); if (k === 'Needs' || k === 'Wants') g[k] += v; }
+    const invested = (txns || []).filter((t) => t.type === 'Investment' && monthKey(t.date) === mk).reduce((s, t) => s + num(t.amount), 0);
+    const income = f.income;
+    const savings = r2(income - g.Needs - g.Wants);
+    return { income, needs: r2(g.Needs), wants: r2(g.Wants), savings, invested: r2(invested),
+      target: { needs: r2(income * 0.5), wants: r2(income * 0.3), savings: r2(income * 0.2) } };
+  }
+
+  // ---------- debt payoff (snowball vs avalanche) ----------
+  // debts: [{name, balance, rate (yearly, 0.36 = 36%), min}]; extra: amount paid on top of minimums each month.
+  function payoffPlan(debts, extra, method) {
+    let list = debts.filter((d) => num(d.balance) > 0).map((d) => ({ name: d.name, bal: num(d.balance), rate: num(d.rate), min: Math.max(num(d.min), 1), paidOffMonth: null, interest: 0 }));
+    if (!list.length) return { months: 0, interest: 0, order: [], series: [0], stuck: false };
+    const order = () => list.filter((d) => d.bal > 0.005).sort(method === 'avalanche' ? (a, b) => b.rate - a.rate || a.bal - b.bal : (a, b) => a.bal - b.bal || b.rate - a.rate);
+    const budget = list.reduce((s, d) => s + d.min, 0) + Math.max(0, num(extra));
+    let month = 0, totalInterest = 0; const series = [r2(list.reduce((s, d) => s + d.bal, 0))]; const finished = [];
+    while (list.some((d) => d.bal > 0.005) && month < 600) {
+      month++;
+      for (const d of list) if (d.bal > 0) { const i = d.bal * d.rate / 12; d.bal += i; d.interest += i; totalInterest += i; }
+      let pool = budget;
+      for (const d of list) if (d.bal > 0) { const p = Math.min(d.min, d.bal); d.bal -= p; pool -= p; }
+      for (const d of order()) { if (pool <= 0) break; const p = Math.min(pool, d.bal); d.bal -= p; pool -= p; }
+      for (const d of list) if (d.bal <= 0.005 && d.paidOffMonth === null) { d.bal = 0; d.paidOffMonth = month; finished.push(d.name); }
+      series.push(r2(list.reduce((s, d) => s + d.bal, 0)));
+      if (month > 2 && series[month] >= series[month - 1] && series[month] > 0) return { months: null, interest: r2(totalInterest), order: finished, series, stuck: true, debts: list };
+    }
+    return { months: month, interest: r2(totalInterest), order: finished, series, stuck: month >= 600, debts: list.map((d) => ({ ...d, interest: r2(d.interest) })) };
+  }
+
+  // ---------- loan amortization ----------
+  // From today's outstanding balance, yearly rate and monthly EMI, with optional lump-sum prepayment now and extra each month.
+  function amortize(balance, rate, emi, lump, extraMonthly) {
+    let bal = Math.max(0, num(balance) - num(lump)); const r = num(rate) / 12; const pay = num(emi) + num(extraMonthly);
+    const rows = []; let interest = 0, m = 0;
+    if (pay <= bal * r && bal > 0) return { months: null, interest: null, rows: [], neverEnds: true };
+    while (bal > 0.005 && m < 600) {
+      m++; const i = bal * r; const principal = Math.min(pay - i, bal); bal -= principal; interest += i;
+      rows.push({ month: m, payment: r2(principal + i), principal: r2(principal), interest: r2(i), balance: r2(Math.max(bal, 0)) });
+    }
+    return { months: m, interest: r2(interest), rows, neverEnds: false };
+  }
+  // EMI for a principal, yearly rate and number of months.
+  function emiFor(principal, rate, months) {
+    const r = num(rate) / 12, n = num(months), p = num(principal);
+    if (!n) return 0; if (!r) return r2(p / n);
+    return r2(p * r * Math.pow(1 + r, n) / (Math.pow(1 + r, n) - 1));
+  }
+
+  // ---------- returns ----------
+  function cagr(invested, value, startDate, asOf) {
+    const years = daysBetween(startDate, asOf) / 365.25;
+    if (!(num(invested) > 0) || !(num(value) > 0) || years < 0.08) return null;
+    return Math.pow(num(value) / num(invested), 1 / years) - 1;
+  }
+  // flows: [{date, amount}] with money going in negative and value today positive.
+  function xirr(flows) {
+    const f = flows.filter((x) => num(x.amount) !== 0 && x.date).map((x) => ({ t: toDate(x.date).getTime(), a: num(x.amount) }));
+    if (f.length < 2 || !f.some((x) => x.a > 0) || !f.some((x) => x.a < 0)) return null;
+    const t0 = Math.min(...f.map((x) => x.t));
+    const npv = (r) => f.reduce((s, x) => s + x.a / Math.pow(1 + r, (x.t - t0) / (365.25 * DAY)), 0);
+    let lo = -0.99, hi = 10, flo = npv(lo), fhi = npv(hi);
+    if (flo * fhi > 0) return null;
+    for (let i = 0; i < 200; i++) { const mid = (lo + hi) / 2, fm = npv(mid); if (Math.abs(fm) < 1e-7) return mid; if (flo * fm < 0) { hi = mid; fhi = fm; } else { lo = mid; flo = fm; } }
+    return (lo + hi) / 2;
+  }
+  function portfolioXirr(investments, asOf) {
+    const flows = [];
+    for (const i of investments || []) {
+      if (!i.start_date || !(num(i.invested) > 0)) continue;
+      flows.push({ date: i.start_date, amount: -num(i.invested) });
+      flows.push({ date: iso(asOf), amount: investmentValue(i, asOf) });
+    }
+    return xirr(flows);
+  }
+  function allocation(investments, asOf) {
+    const m = {};
+    for (const i of investments || []) m[i.type || 'Other'] = (m[i.type || 'Other'] || 0) + investmentValue(i, asOf);
+    return Object.entries(m).map(([type, value]) => ({ type, value: r2(value) })).filter((x) => x.value > 0).sort((a, b) => b.value - a.value);
+  }
+
+  // ---------- FIRE ----------
+  // Years until savings + returns cover yearly spending at a safe withdrawal rate, with inflation.
+  function fire({ corpus, monthlySaving, annualExpenses, returnRate, inflation, swr }) {
+    let c = num(corpus), exp = num(annualExpenses), years = 0; const series = [{ year: 0, corpus: r2(c), target: r2(exp / swr) }];
+    if (!(exp > 0) || !(swr > 0)) return { years: null, target: null, series };
+    const saveYear = num(monthlySaving) * 12;
+    while (c < exp / swr && years < 60) {
+      years++; c = c * (1 + returnRate) + saveYear * (1 + returnRate / 2); exp *= 1 + inflation;
+      series.push({ year: years, corpus: r2(c), target: r2(exp / swr) });
+    }
+    return { years: c >= exp / swr ? years : null, target: r2(num(annualExpenses) / swr), futureTarget: r2(exp / swr), series };
+  }
+
+  // ---------- auto-categorisation rules ----------
+  // rules: [{match_text, category, tags, type}]; the first rule whose text appears in the description wins.
+  function applyRules(rules, t) {
+    const d = (t.description || '').toLowerCase();
+    if (!d) return null;
+    for (const r of rules || []) {
+      const words = String(r.match_text || '').toLowerCase().split(/\s*(?:,|\bor\b)\s*/).map((w) => w.trim()).filter(Boolean);
+      if (words.some((w) => d.includes(w))) return { category: r.category || null, tags: r.tags || null, type: r.type || null };
+    }
+    return null;
+  }
+
+  // ---------- bank SMS / email alert parsing (India) ----------
+  const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  function parseDateLoose(s) {
+    let m = s.match(/\b(\d{1,2})[-/ .]([A-Za-z]{3})[a-z]*[-/ .,]*(\d{2,4})\b/);
+    if (m && MON[m[2].toLowerCase()]) { const y = m[3].length === 2 ? 2000 + +m[3] : +m[3]; return `${y}-${String(MON[m[2].toLowerCase()]).padStart(2, '0')}-${m[1].padStart(2, '0')}`; }
+    m = s.match(/\b(\d{4})-(\d{2})-(\d{2})\b/); if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    m = s.match(/\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b/);
+    if (m) { const y = m[3].length === 2 ? 2000 + +m[3] : +m[3]; if (+m[2] <= 12) return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; }
+    return null;
+  }
+  function parseBankMessage(text) {
+    const s = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!s) return null;
+    const am = s.match(/(?:INR|Rs\.?|₹)\s*([\d,]+(?:\.\d{1,2})?)/i);
+    if (!am) return null;
+    const amount = parseFloat(am[1].replace(/,/g, ''));
+    if (!(amount > 0)) return null;
+    const lower = s.toLowerCase();
+    if (/\b(otp|one time password)\b/.test(lower)) return null;
+    const isCredit = /\b(credited|received|deposited|refund(?:ed)?|reversed|cashback)\b/.test(lower) && !/\bdebited\b/.test(lower.split(/credited|received/)[0] || '');
+    const isDebit = /\b(debited|spent|paid|sent|withdrawn|purchase|charged|txn of|used for|payment of|deducted)\b/.test(lower);
+    if (!isCredit && !isDebit) return null;
+    let merchant = null;
+    const pats = [/\bat\s+([A-Za-z0-9&'.*@\- ]{2,40}?)(?=\s+(?:on|via|ref|txn|using|with|avl|avbl|\.|for)\b|[.,;]|$)/i,
+      /\bto\s+(?:VPA\s+)?([A-Za-z0-9&'.*@\- ]{2,40}?)(?=\s+(?:on|via|ref|txn|upi|from|\.)\b|[.,;(]|$)/i,
+      /\bfrom\s+(?:VPA\s+)?([A-Za-z0-9&'.*@\- ]{2,40}?)(?=\s+(?:on|via|ref|txn|upi|\.)\b|[.,;(]|$)/i,
+      /\bInfo:?\s*([A-Za-z0-9&'.*@/\- ]{2,40}?)(?=[.,;]|\s+Avl|$)/i];
+    for (const p of pats) { const m = s.match(p); if (m && !/^(a\/c|ac|acct|account|your|xx|card)\b/i.test(m[1].trim())) { merchant = m[1].trim().replace(/\s{2,}/g, ' '); break; } }
+    const last4 = (s.match(/(?:a\/c|ac|acct|account|card)[^0-9]{0,12}(?:x+|\*+)?\s?(\d{3,4})\b/i) || s.match(/\b(?:xx|XX|\*\*)(\d{3,4})\b/) || [])[1] || null;
+    const isCard = /\bcard\b/i.test(s);
+    const isUpi = /\bupi\b|vpa|@\w+/i.test(s);
+    return { amount, type: isCredit && !isDebit ? 'Income' : isCredit && /refund|reversed/.test(lower) ? 'Refund' : 'Expense', direction: isCredit && !isDebit ? 'in' : 'out',
+      description: merchant || (isUpi ? 'UPI payment' : isCard ? 'Card payment' : 'Bank transaction'), date: parseDateLoose(s), last4, channel: isUpi ? 'UPI' : isCard ? 'Card' : 'Bank', raw: s };
+  }
+  function parseBankMessages(text) {
+    const chunks = String(text || '').split(/\n\s*\n|\n(?=(?:Dear|Your|Rs|INR|₹|A\/c|Acct|Sent|Spent|Paid|Received|Credited|Debited)\b)/i);
+    return chunks.map(parseBankMessage).filter(Boolean);
+  }
+  function matchAccountByLast4(accounts, last4) {
+    if (!last4) return null;
+    const a = (accounts || []).find((x) => !x.archived && ((x.name || '').includes(last4) || (x.last4 && String(x.last4) === last4)));
+    return a ? a.id : null;
+  }
+
+  // ---------- OFX statement parsing ----------
+  function parseOFX(text) {
+    const out = [];
+    const blocks = String(text || '').split(/<STMTTRN>/i).slice(1);
+    const tag = (b, n) => { const m = b.match(new RegExp('<' + n + '>([^<\\r\\n]*)', 'i')); return m ? m[1].trim() : ''; };
+    for (const b of blocks) {
+      const amt = parseFloat(tag(b, 'TRNAMT')); const d = tag(b, 'DTPOSTED');
+      if (!amt || !/^\d{8}/.test(d)) continue;
+      const name = tag(b, 'NAME') || tag(b, 'MEMO') || 'Imported';
+      out.push({ date: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`, amount: Math.abs(amt), type: amt < 0 ? 'Expense' : 'Income', description: name, notes: tag(b, 'MEMO') && tag(b, 'NAME') ? tag(b, 'MEMO') : null });
+    }
+    return out;
+  }
+
+  // ---------- tax (India, financial year April–March) ----------
+  const TAX_SECTIONS = { '80C': 150000, '80CCD(1B)': 50000, '80D': 25000, '80E': null, '80G': null, '80TTA': 10000, '24(b) Home loan interest': 200000, 'HRA': null, 'Business expense': null };
+  function fyOf(d) { const x = toDate(d); return x.getMonth() >= 3 ? x.getFullYear() : x.getFullYear() - 1; }
+  function taxSummary(state, fy) {
+    const items = [];
+    for (const t of state.transactions || []) if (t.tax_section && t.date && fyOf(t.date) === fy) items.push({ date: t.date, section: t.tax_section, description: t.description, amount: num(t.amount), source: 'Transaction' });
+    for (const i of state.investments || []) if (i.tax_section && i.start_date && fyOf(i.start_date) === fy) items.push({ date: i.start_date, section: i.tax_section, description: i.name, amount: num(i.invested), source: 'Investment' });
+    const by = {};
+    for (const it of items) by[it.section] = (by[it.section] || 0) + it.amount;
+    const sections = Object.entries(by).map(([section, total]) => ({ section, total: r2(total), limit: TAX_SECTIONS[section] ?? null, claimable: r2(TAX_SECTIONS[section] ? Math.min(total, TAX_SECTIONS[section]) : total) }));
+    return { items: items.sort((a, b) => a.date.localeCompare(b.date)), sections };
+  }
+
+  // ---------- spending by day (heatmap) and cash flow (sankey) ----------
+  function dailySpend(txns, fromIso, toIso) {
+    const m = {};
+    for (const t of txns || []) {
+      if (!t.date || t.date < fromIso || t.date > toIso) continue;
+      if (t.type === 'Expense') m[t.date] = (m[t.date] || 0) + num(t.amount);
+      if (t.type === 'Refund') m[t.date] = (m[t.date] || 0) - num(t.amount);
+    }
+    return m;
+  }
+  function cashFlow(txns, mk) {
+    const income = {}, f = monthFlows(txns, mk);
+    for (const t of txns || []) if (t.type === 'Income' && monthKey(t.date) === mk) income[t.category || 'Other Income'] = (income[t.category || 'Other Income'] || 0) + num(t.amount);
+    const invested = (txns || []).filter((t) => t.type === 'Investment' && monthKey(t.date) === mk).reduce((s, t) => s + num(t.amount), 0);
+    return { income, spend: f.byCategory, invested: r2(invested), totalIn: f.income, totalOut: f.expense };
+  }
+
+  // ---------- foreign currency ----------
+  function convert(amount, rate) { return r2(num(amount) * (num(rate) || 1)); }
+
   // ---------- balance sheet ----------
   function summary(state, asOf) {
     const { accounts = [], transactions = [], investments = [], ledger = [], recurring = [], card_bills = [] } = state;
@@ -234,13 +483,14 @@
     const payable = r2(people.filter((p) => p.net < 0).reduce((s, p) => s - p.net, 0));
     const credit = creditView(live, bal);
     const cardOutstanding = sumType(['Credit']);
+    const loans = sumType(['Loan']);
     const liquid = r2(bank + cash);
     const assets = r2(liquid + invested + receivable);
-    const obligations = r2(cardOutstanding + payable);
+    const obligations = r2(cardOutstanding + loans + payable);
     const monthlyCommitments = r2(recurring.map((r) => recurringView(r, asOf)).filter((v) => !v.ended && v.monthly).reduce((s, v) => s + v.monthly, 0));
     const pendingBills = r2(card_bills.map((b) => billView(b, asOf)).filter((v) => v.status !== 'Paid' && v.pending).reduce((s, v) => s + v.pending, 0));
     return {
-      balances: bal, bank, cash, liquid, invested, receivable, payable, cardOutstanding, credit,
+      balances: bal, bank, cash, liquid, invested, receivable, payable, cardOutstanding, loans, credit,
       assets, obligations, netWorth: r2(assets - obligations), liquidityGap: r2(liquid - obligations),
       people, monthlyCommitments, pendingBills,
     };
@@ -263,7 +513,9 @@
     return items.sort((a, b) => a.date.localeCompare(b.date));
   }
 
-  const Calc = { toDate, iso, monthKey, addMonths, monthsBetween, daysBetween, r2, num, accountBalances, creditView, investmentValue,
+  const Calc = { parseSplits, categoryParts, budgetViewRollover, groupOfCategory, rule503020, DEFAULT_GROUPS, payoffPlan, amortize, emiFor, cagr, xirr, portfolioXirr, allocation, fire,
+    applyRules, parseDateLoose, parseBankMessage, parseBankMessages, matchAccountByLast4, parseOFX, TAX_SECTIONS, fyOf, taxSummary, dailySpend, cashFlow, convert,
+    toDate, iso, monthKey, addMonths, monthsBetween, daysBetween, r2, num, accountBalances, creditView, investmentValue,
     fdMaturityValue, ledgerByPerson, billView, recurringView, monthFlows, trend, budgetView, topMerchants, spendByAccount, summary, upcoming, FREQ_MONTHS };
   if (typeof module !== 'undefined' && module.exports) module.exports = Calc; else root.Calc = Calc;
 })(typeof window !== 'undefined' ? window : globalThis);
