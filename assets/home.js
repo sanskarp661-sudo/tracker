@@ -80,7 +80,6 @@
         <button class="qa" data-qa="Expense"><span class="ico" style="background:rgba(255,107,122,.14)">↗</span><span>Add expense<small>Spent money</small></span></button>
         <button class="qa" data-qa="Income"><span class="ico" style="background:rgba(74,222,155,.14)">↙</span><span>Add income<small>Salary, refunds, interest</small></span></button>
         <button class="qa" data-qa="Transfer"><span class="ico" style="background:rgba(122,162,255,.14)">⇄</span><span>Transfer or pay a card<small>Between your accounts</small></span></button>
-        <button class="qa" data-qa-sms><span class="ico" style="background:rgba(227,181,91,.14)">✉</span><span>Paste bank SMS<small>UPI and card alerts</small></span></button>
       </div>
       ${ins.length ? `<div class="section-title"><h2>Insights</h2><span class="muted">${ins.length} things Tally Up noticed</span></div>
       <div class="insights" tabindex="0" aria-label="Insights">${ins.map((i) => `<article class="insight ${i.tone}"><div class="i-title">${esc(i.title)}</div><div class="i-value">${i.isMoney ? money0(i.value) : esc(i.value)}</div><div class="i-body">${esc(i.body)}</div></article>`).join('')}</div>` : ''}
@@ -108,7 +107,6 @@
 
     countUp($('[data-count]'), s.netWorth, money0);
     $$('[data-qa]').forEach((b) => b.addEventListener('click', () => T.quickAdd(b.dataset.qa)));
-    $('[data-qa-sms]').addEventListener('click', () => T.openImport && T.openImport());
     // spending pace: cumulative spend by day, this month vs last month
     const now = new Date(), y = now.getFullYear(), m = now.getMonth();
     const days = new Date(y, m + 1, 0).getDate();

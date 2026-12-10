@@ -4,7 +4,7 @@
   const CFG = window.APP_CONFIG || {};
   const store = window.Store.create(CFG);
   const APP = CFG.APP_NAME || 'Tally Up';
-  const MARK = `<img class="logo" src="assets/img/logo-dark.png?v=202612110057" alt="${APP}" width="154" height="40">`;
+  const MARK = `<img class="logo" src="assets/img/logo-dark.png?v=202612110115" alt="${APP}" width="154" height="40">`;
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const esc = (v) => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -48,9 +48,9 @@
       }
       return d + 'Z';
     };
-    for (let k = 0; k < 18; k++) paths.push(`<path d="${ring(250, 26, 24, (k * Math.PI) / 9, 720)}" />`);
-    for (let k = 0; k < 14; k++) paths.push(`<path d="${ring(150, 18, 16, (k * Math.PI) / 7, 540)}" />`);
-    for (let k = 0; k < 10; k++) paths.push(`<path d="${ring(70, 12, 10, (k * Math.PI) / 5, 360)}" />`);
+    const ringGroup = (cls, n, R, amp, lobes, steps) => { const p = []; for (let k = 0; k < n; k++) p.push(`<path d="${ring(R, amp, lobes, (k * Math.PI) / (n / 2), steps)}" />`); return `<g class="${cls}">${p.join('')}</g>`; };
+    // Three rings, each turning on its own: outer and inner one way, middle the other way.
+    paths.push(ringGroup('ring ring-outer', 18, 250, 26, 24, 720), ringGroup('ring ring-mid', 14, 150, 18, 16, 540), ringGroup('ring ring-inner', 10, 70, 12, 10, 360));
     GUILLOCHE = `<svg class="guilloche" viewBox="0 0 600 600" aria-hidden="true" focusable="false"><g fill="none" stroke="#D8B26B" stroke-width=".6" stroke-opacity=".55">${paths.join('')}</g><circle cx="300" cy="300" r="290" fill="none" stroke="#D8B26B" stroke-opacity=".35" stroke-width=".8"/></svg>`;
     return GUILLOCHE;
   }

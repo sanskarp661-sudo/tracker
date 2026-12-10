@@ -91,7 +91,19 @@ body.no-anim .main > * { animation: none; }
 .beam { position: relative; overflow: hidden; color: var(--ink); border-radius: var(--r-lg); padding: 34px 36px 26px; margin-bottom: 22px;
   background: radial-gradient(90% 120% at 100% 0%, rgba(227, 181, 91, .16), transparent 55%), linear-gradient(160deg, #17171B, #0B0B0D 70%);
   border: 1px solid rgba(227, 181, 91, .22); box-shadow: 0 30px 80px -40px rgba(227, 181, 91, .35), inset 0 1px 0 rgba(255, 255, 255, .06); }
-.beam .guilloche { position: absolute; right: -130px; top: -160px; width: 600px; height: 600px; opacity: .55; pointer-events: none; animation: spin 240s linear infinite; }
+.beam .guilloche { position: absolute; right: -130px; top: -160px; width: 600px; height: 600px; opacity: .3; pointer-events: none; }
+/* each ring turns on its own; neighbouring rings turn opposite ways */
+.guilloche .ring { transform-box: view-box; transform-origin: 300px 300px; }
+.guilloche .ring-outer { animation: spin 160s linear infinite; }
+.guilloche .ring-mid { animation: spin 110s linear infinite reverse; }
+.guilloche .ring-inner { animation: spin 70s linear infinite; }
+/* keep text readable over the pattern */
+.beam .beam-top, .beam .beam-legend, .beam .figs { text-shadow: 0 1px 2px rgba(0, 0, 0, .9), 0 0 14px rgba(9, 9, 11, .95); }
+.beam .figs .fig { position: relative; }
+.beam .figs::before { content: ''; position: absolute; inset: -6px -36px -26px; background: linear-gradient(180deg, rgba(11, 11, 13, .0), rgba(11, 11, 13, .72) 30%); pointer-events: none; border-radius: 0 0 var(--r-lg) var(--r-lg); }
+.beam .figs { position: relative; }
+.beam .beam-side::before { content: ''; position: absolute; inset: -14px -14px -14px -40px; background: radial-gradient(closest-side, rgba(11, 11, 13, .8), transparent); z-index: -1; pointer-events: none; }
+.beam .beam-side { position: relative; z-index: 0; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .beam > *:not(.guilloche) { position: relative; }
 .beam .fig-label, .beam .beam-sub, .beam .fig-note, .beam .hint { color: var(--ink-2); }
@@ -127,7 +139,7 @@ body.no-anim .main > * { animation: none; }
 .panel .figs { border-top: 0; margin-top: 0; }
 
 /* ---------- quick actions & insights ---------- */
-.quick-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 22px; }
+.quick-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 22px; }
 .qa { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 16px; background: var(--surface); border: 1px solid var(--rule-soft); cursor: pointer; text-align: left; font-weight: 700; font-size: 14px; color: var(--ink); transition: transform .15s var(--ease), border-color .15s; }
 .qa:hover { transform: translateY(-2px); border-color: rgba(227, 181, 91, .35); }
 .qa .ico { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; font-size: 18px; flex: none; }
@@ -265,7 +277,7 @@ dialog.qa-sheet { width: min(560px, calc(100vw - 16px)); }
 .auth { min-height: 100vh; display: grid; grid-template-columns: 1.15fr 1fr; }
 .auth-art { position: relative; overflow: hidden; margin: 14px 0 14px 14px; border-radius: 28px; padding: 48px 56px; display: flex; flex-direction: column; justify-content: space-between;
   background: radial-gradient(90% 90% at 100% 100%, rgba(227, 181, 91, .18), transparent 60%), linear-gradient(160deg, #18181C, #0A0A0B 70%); border: 1px solid rgba(227, 181, 91, .2); }
-.auth-art .guilloche { position: absolute; right: -200px; bottom: -240px; width: 760px; height: 760px; opacity: .5; pointer-events: none; animation: spin 300s linear infinite; }
+.auth-art .guilloche { position: absolute; right: -200px; bottom: -240px; width: 760px; height: 760px; opacity: .4; pointer-events: none; }
 .auth-art > *:not(.guilloche) { position: relative; }
 .auth-art .brand { padding: 0; }
 .auth-art h1 { font-size: 62px; line-height: 1.02; max-width: 11ch; letter-spacing: -0.04em; }
@@ -346,7 +358,7 @@ body.is-locked .shell, body.is-locked dialog, body.is-locked .fab { filter: blur
   .fig:nth-child(odd) { border-left: 0 !important; padding-left: 0; }
   .fig { border-top: 1px solid var(--rule-soft); }
   .grid-2, .grid-3 { grid-template-columns: 1fr; }
-  .quick-actions { grid-template-columns: repeat(2, 1fr); }
+  .quick-actions { grid-template-columns: 1fr; }
   .main { padding: 26px 26px 110px; }
   .spark { width: 200px; }
 }
