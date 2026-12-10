@@ -10,12 +10,12 @@ header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store');
 
-$configFile = __DIR__ . '/config.php';
-if (!is_file($configFile)) fail(500, 'The server is not set up yet: api/config.php is missing. Copy api/config.sample.php to api/config.php and fill in your database details.');
-$CFG = require $configFile;
-
 // Only requests made by the TallyUp page are accepted (blocks cross-site form posts).
 if (($_SERVER['HTTP_X_TALLYUP'] ?? '') !== '1') fail(400, 'Bad request.');
+
+$configFile = __DIR__ . '/config.php';
+if (!is_file($configFile)) firstTimeSetup($configFile);
+$CFG = require $configFile;
 
 $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
 session_name('tallyup');
@@ -268,4 +268,44 @@ function castRow(string $t, array $r): array {
         elseif ($type === 'd') $r[$c] = substr((string)$r[$c], 0, 10);
     }
     return $r;
+}
+
+/*
+ * First-time setup: runs only while api/config.php does not exist.
+ * The database name and user are fixed below, so setup only succeeds with the real password
+ * for THIS database. It creates the tables, writes config.php, and is then switched off for good.
+ */
+function firstTimeSetup(string $configFile): never {
+    $DB_NAME = 'u250373472_tallyup';
+    $DB_USER = 'u250373472_tallyup';
+    $HOSTS = ['localhost', 'srv1498.hstgr.io', '127.0.0.1'];
+    if (($_GET['action'] ?? '') !== 'setup') {
+        http_response_code(503);
+        echo json_encode(['error' => 'TallyUp needs a one-time setup.', 'setup' => true]);
+        exit;
+    }
+    $in = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
+    $pass = (string)($in['password'] ?? '');
+    if ($pass === '') fail(422, 'Enter the database password.');
+    $pdo = null; $host = null;
+    foreach ($HOSTS as $h) {
+        try {
+            $pdo = new PDO("mysql:host=$h;dbname=$DB_NAME;charset=utf8mb4", $DB_USER, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_TIMEOUT => 5]);
+            $host = $h; break;
+        } catch (Throwable $e) { $pdo = null; }
+    }
+    if (!$pdo) { usleep(800000); fail(401, 'That password didn’t work. Check it in hPanel → Databases (or set a new one with “Change password”) and try again.'); }
+    $schema = @file_get_contents(dirname(__DIR__) . '/mysql/schema.sql');
+    if ($schema === false) fail(500, 'mysql/schema.sql is missing on the server. Deploy the site again from Git.');
+    $schema = preg_replace('/^\s*--.*$/m', '', $schema);
+    foreach (array_filter(array_map('trim', explode(';', $schema))) as $stmt) $pdo->exec($stmt);
+    $proto = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+    $cfg = ['db_host' => $host, 'db_name' => $DB_NAME, 'db_user' => $DB_USER, 'db_pass' => $pass,
+        'app_url' => $proto . '://' . ($_SERVER['HTTP_HOST'] ?? 'tallyup.sanskar.pro'), 'app_name' => 'TallyUp',
+        'mail_from' => 'no-reply@' . preg_replace('/^[^.]+\.(?=[^.]+\.[^.]+$)/', '', $_SERVER['HTTP_HOST'] ?? 'sanskar.pro')];
+    $php = "<?php\n// Written by TallyUp setup. Keeps your database password on this server only (not in GitHub).\nreturn " . var_export($cfg, true) . ";\n";
+    if (@file_put_contents($configFile, $php, LOCK_EX) === false)
+        fail(500, 'Could not save api/config.php. In hPanel → File Manager, make sure the api folder can be written to, then try again.');
+    @chmod($configFile, 0600);
+    out(['ok' => true]);
 }

@@ -55,7 +55,9 @@
       try { data = await res.json(); } catch (e) { throw new Error('The server sent an unexpected reply (' + res.status + '). Check that PHP is enabled and api/config.php is set up.'); }
       if (!res.ok) {
         if (res.status === 401 && user && action !== 'signin') { user = null; listener(null); }
-        throw new Error(data && data.error ? data.error : 'Something went wrong (' + res.status + ').');
+        const err = new Error(data && data.error ? data.error : 'Something went wrong (' + res.status + ').');
+        if (data && data.setup) err.setup = true;
+        throw err;
       }
       return data;
     }
@@ -63,6 +65,7 @@
     return {
       mode: 'live',
       async session() { const r = await call('session', null, 'GET'); user = r.user; return sess(); },
+      async setup(password) { return call('setup', { password }); },
       onAuth(cb) { listener = cb; },
       async signUp(email, password, fullName) { const r = await call('signup', { email, password, full_name: fullName }); user = r.user; listener(sess()); return { user, session: sess() }; },
       async signIn(email, password) { const r = await call('signin', { email, password }); user = r.user; listener(sess()); return { user }; },

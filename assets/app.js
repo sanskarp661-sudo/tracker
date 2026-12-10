@@ -817,5 +817,17 @@
   });
   parseRoute();
   store.onAuth((s, e) => onSession(s, e));
-  store.session().then((s) => onSession(s)).catch((e) => { fail(e); onSession(null); });
+  function renderSetup() {
+    authLayout(`<h2>Finish setting up</h2><p class="muted" style="margin:0">This is a one-time step for the site owner. Enter the password of the <b>u250373472_tallyup</b> database. You can see or change it in hPanel → Databases.</p>
+      <form class="stack" style="gap:12px" data-setup><label class="f">Database password<input type="password" name="pw" required autocomplete="off"></label><button class="btn">Set up TallyUp</button></form><p class="neg err-line" aria-live="polite" style="margin:0"></p>`);
+    document.title = `Set up · ${APP}`;
+    $('[data-setup]').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = $('button', e.target); btn.disabled = true; btn.textContent = 'Setting up…'; $('.err-line').textContent = '';
+      try { await store.setup(new FormData(e.target).get('pw')); toast('All set. Create your account.'); setTimeout(() => location.reload(), 900); }
+      catch (ex) { $('.err-line').textContent = ex.message; btn.disabled = false; btn.textContent = 'Set up TallyUp'; }
+    });
+    $('input').focus();
+  }
+  store.session().then((s) => onSession(s)).catch((e) => { if (e && e.setup) return renderSetup(); fail(e); onSession(null); });
 })();
