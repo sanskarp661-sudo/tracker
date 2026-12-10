@@ -3,7 +3,7 @@
 // SUPABASE_URL / SUPABASE_ANON_KEY: an alternative if you ever move to Supabase.
 // If none are set, the site runs in demo mode and keeps data in the visitor's browser only.
 window.APP_CONFIG = {
-  APP_NAME: 'TallyUp',
+  APP_NAME: 'Tally Up',
   API_URL: 'api/index.php',
   SUPABASE_URL: '',
   SUPABASE_ANON_KEY: '',

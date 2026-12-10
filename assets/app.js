@@ -3,8 +3,8 @@
   const C = window.Calc;
   const CFG = window.APP_CONFIG || {};
   const store = window.Store.create(CFG);
-  const APP = CFG.APP_NAME || 'TallyUp';
-  const MARK = `<span class="brand-mark" aria-hidden="true">${APP.charAt(0)}</span>`;
+  const APP = CFG.APP_NAME || 'Tally Up';
+  const MARK = `<img class="logo" src="assets/img/logo-dark.png" alt="${APP}" width="154" height="40">`;
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const esc = (v) => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -394,7 +394,7 @@
     const name = (S.profile && S.profile.full_name) || (S.session.user && S.session.user.email) || '';
     $('#app').innerHTML = `<div class="shell">
       <aside class="side" aria-label="Main">
-        <div class="brand">${MARK}${esc(APP)}</div>
+        <div class="brand">${MARK}</div>
         <nav class="nav">${NAV.map(([k, t]) => `<a href="#/${k}" class="${S.route === k ? 'on' : ''}" ${S.route === k ? 'aria-current="page"' : ''}>${t}${k === 'bills' && due ? `<span class="badge" title="Card bills due in 7 days">${due}</span>` : ''}</a>`).join('')}</nav>
         <div class="side-foot">${esc(name)}<br>${store.mode === 'demo' ? 'Demo mode, saved in this browser<br>' : ''}<button data-signout>Sign out</button></div>
       </aside>
@@ -453,7 +453,7 @@
       ${role !== 'owner' ? `<span class="tag ${role === 'viewer' ? 'amber' : 'green'}">${role === 'viewer' ? 'View only' : 'Shared with you'}</span>` : ''}
       <span style="flex:1"></span>
       <button class="icon-btn" data-privacy aria-pressed="${document.body.classList.contains('privacy')}" title="Hide amounts (privacy mode)">${document.body.classList.contains('privacy') ? 'Show amounts' : 'Hide amounts'}</button>
-      ${window.TU && window.TU.lock && window.TU.lock.enabled() ? '<button class="icon-btn" data-lock title="Lock TallyUp">Lock</button>' : ''}</div>`;
+      ${window.TU && window.TU.lock && window.TU.lock.enabled() ? '<button class="icon-btn" data-lock title="Lock Tally Up">Lock</button>' : ''}</div>`;
   }
   function wireTopbar() {
     const p = $('[data-privacy]'); if (p) p.addEventListener('click', () => { const on = !document.body.classList.contains('privacy'); document.body.classList.toggle('privacy', on); try { localStorage.setItem('tu-privacy', on ? '1' : ''); } catch (e) { /* */ } render(); });
@@ -890,7 +890,7 @@
   // ---------- auth ----------
   function authLayout(form) {
     $('#app').innerHTML = `<div class="auth">
-      <div class="auth-art">${guilloche()}<div class="brand">${MARK}${esc(APP)}</div>
+      <div class="auth-art">${guilloche()}<div class="brand">${MARK}</div>
         <div><h1>Your wealth, kept with care.</h1><p>Bank accounts, credit cards, EMIs, investments and money lent to friends, brought together in one quiet, honest balance sheet.</p></div>
         <div class="auth-rules" aria-hidden="true"><div><span>You have</span><span class="pos">₹4,82,300</span></div><div><span>Cards and people you owe</span><span class="owe">₹96,140</span></div><div><span>Net worth</span><span>₹3,86,160</span></div></div></div>
       <div class="auth-form"><div class="auth-card">${form}</div></div></div>`;
@@ -982,17 +982,17 @@
   window.TU = Object.assign(window.TU || {}, {
     S, C, store, CFG, APP, $, $$, esc, money, money0, pct, fdate, fmonth, signed, acctName, live, acctOpts, catOpts, allTags, base, today, thisMonth,
     toast, fail, reload, render, openForm, FORMS, head, main, empty, meter, chart, PALETTE, rupeeTick, tipMoney, download, csvCell, parseCSV, addTxBtn, bookRole,
-    TX_TYPES, MONTHS, budgetLine, destroyCharts, authLayout, vDashboard, greeting, firstName, guilloche, setFormValue: null,
+    MARK, TX_TYPES, MONTHS, budgetLine, destroyCharts, authLayout, vDashboard, greeting, firstName, guilloche, setFormValue: null,
   });
   function renderSetup(reconnect) {
     authLayout(`<h2>${reconnect ? 'Reconnect the database' : 'Finish setting up'}</h2><p class="muted" style="margin:0">${reconnect ? 'The database password was changed in hPanel, so the site can’t open the database. Enter the current password of the <b>u250373472_tallyup</b> database. Your data is safe.' : 'This is a one-time step for the site owner. Enter the password of the <b>u250373472_tallyup</b> database. You can see or change it in hPanel → Databases.'}</p>
-      <form class="stack" style="gap:12px" data-setup><label class="f">Database password<input type="password" name="pw" required autocomplete="off"></label><button class="btn">Set up TallyUp</button></form><p class="neg err-line" aria-live="polite" style="margin:0"></p>`);
+      <form class="stack" style="gap:12px" data-setup><label class="f">Database password<input type="password" name="pw" required autocomplete="off"></label><button class="btn">Set up Tally Up</button></form><p class="neg err-line" aria-live="polite" style="margin:0"></p>`);
     document.title = `Set up · ${APP}`;
     $('[data-setup]').addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = $('button', e.target); btn.disabled = true; btn.textContent = 'Setting up…'; $('.err-line').textContent = '';
       try { await store.setup(new FormData(e.target).get('pw')); toast(reconnect ? 'Reconnected. Sign in again.' : 'All set. Create your account.'); setTimeout(() => location.reload(), 900); }
-      catch (ex) { $('.err-line').textContent = ex.message; btn.disabled = false; btn.textContent = 'Set up TallyUp'; }
+      catch (ex) { $('.err-line').textContent = ex.message; btn.disabled = false; btn.textContent = 'Set up Tally Up'; }
     });
     $('input').focus();
   }

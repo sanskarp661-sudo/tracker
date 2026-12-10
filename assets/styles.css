@@ -53,6 +53,9 @@ code { background: var(--surface-3); color: var(--brass-2); padding: 2px 7px; bo
 .shell { display: grid; grid-template-columns: var(--side) 1fr; min-height: 100vh; }
 .side { align-self: start; position: sticky; top: 0; height: 100vh; padding: 26px 16px 20px; display: flex; flex-direction: column; gap: 26px; background: rgba(12, 12, 14, .85); border-right: 1px solid var(--rule-soft); backdrop-filter: blur(12px); overflow-y: auto; }
 .brand { display: flex; align-items: center; gap: 12px; padding: 0 8px; font-family: var(--display); font-weight: 700; font-size: 23px; color: var(--ink); letter-spacing: -0.02em; }
+.logo { display: block; height: 34px; width: auto; }
+.auth-art .logo { height: 40px; }
+.lock-card .logo { height: 36px; }
 .brand-mark { width: 34px; height: 34px; flex: none; border-radius: 10px; background: linear-gradient(145deg, var(--brass-2), var(--brass) 55%, #B98A33); color: #0A0A0B; display: grid; place-items: center; font-family: var(--display); font-weight: 800; font-size: 18px; line-height: 1; box-shadow: 3px 3px 0 var(--brass-deep); }
 .nav { display: flex; flex-direction: column; gap: 2px; }
 .nav a { position: relative; text-decoration: none; padding: 9px 12px; border-radius: var(--r-sm); color: var(--ink-2); font-weight: 600; font-size: 14px; display: flex; justify-content: space-between; align-items: center; transition: background .15s, color .15s; }

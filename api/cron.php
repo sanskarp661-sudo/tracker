@@ -1,6 +1,6 @@
 <?php
 /*
- * TallyUp daily job. Run it once a day from hPanel → Advanced → Cron Jobs (PHP):
+ * Tally Up daily job. Run it once a day from hPanel → Advanced → Cron Jobs (PHP):
  *   /usr/bin/php /home/<you>/domains/.../api/cron.php
  * It: adds automatic EMI/subscription entries, emails each user a short digest
  * (bills due soon, budgets at 75/90/100%, renewals and price changes), and keeps 14 days of encrypted backups.
@@ -72,10 +72,10 @@ foreach ($db->query('SELECT * FROM users')->fetchAll() as $u) {
 
     if ($lines) {
         $from = $CFG['mail_from'] ?? 'no-reply@localhost';
-        $body = 'Hi ' . ($u['full_name'] ?: 'there') . ",\n\nHere's what needs your attention in TallyUp today:\n\n- " . implode("\n- ", $lines)
-            . "\n\nOpen TallyUp: " . rtrim($CFG['app_url'] ?? '', '/') . "\n\nTo stop these emails, turn off email alerts in TallyUp → Settings.";
-        @mail($u['email'], 'TallyUp: ' . count($lines) . ' thing' . (count($lines) === 1 ? '' : 's') . ' to check today', $body, "From: TallyUp <$from>\r\nContent-Type: text/plain; charset=utf-8");
+        $body = 'Hi ' . ($u['full_name'] ?: 'there') . ",\n\nHere's what needs your attention in Tally Up today:\n\n- " . implode("\n- ", $lines)
+            . "\n\nOpen Tally Up: " . rtrim($CFG['app_url'] ?? '', '/') . "\n\nTo stop these emails, turn off email alerts in Tally Up → Settings.";
+        @mail($u['email'], 'Tally Up: ' . count($lines) . ' thing' . (count($lines) === 1 ? '' : 's') . ' to check today', $body, "From: Tally Up <$from>\r\nContent-Type: text/plain; charset=utf-8");
         $db->prepare('UPDATE users SET last_alert_date = ? WHERE id = ?')->execute([$today, $uid]);
     }
 }
-echo "TallyUp daily job finished " . now() . "\n";
+echo "Tally Up daily job finished " . now() . "\n";

@@ -1,6 +1,6 @@
 <?php
 /*
- * TallyUp API — sign-up, sign-in and per-user data, backed by MySQL on Hostinger.
+ * Tally Up API — sign-up, sign-in and per-user data, backed by MySQL on Hostinger.
  * Every query is limited to the signed-in user's own rows, or to a book someone shared with them.
  * The database password lives in api/config.php, which is NOT in GitHub.
  */
@@ -12,7 +12,7 @@ header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store');
 if ($action !== 'file') header('Content-Type: application/json; charset=utf-8');
 
-// Only requests made by the TallyUp page are accepted (blocks cross-site form posts). Receipt downloads are read-only.
+// Only requests made by the Tally Up page are accepted (blocks cross-site form posts). Receipt downloads are read-only.
 if ($action !== 'file' && ($_SERVER['HTTP_X_TALLYUP'] ?? '') !== '1') fail(400, 'Bad request.');
 
 $configFile = __DIR__ . '/config.php';
@@ -27,7 +27,7 @@ session_start();
 
 [$db, $lastErr] = tu_connect($CFG);
 if (!$db) {
-    error_log('TallyUp DB connect failed: ' . ($lastErr ? $lastErr->getMessage() : 'unknown'));
+    error_log('Tally Up DB connect failed: ' . ($lastErr ? $lastErr->getMessage() : 'unknown'));
     $denied = $lastErr && str_contains($lastErr->getMessage(), '1045'); // access denied = wrong password
     if ($action === 'setup' || $denied) firstTimeSetup($configFile, true);
     fail(503, 'The database is not answering right now. Wait a minute and refresh the page. (Error ' . ($lastErr ? (int)($lastErr->errorInfo[1] ?? $lastErr->getCode()) : 0) . ')');
@@ -104,8 +104,8 @@ switch ($action) {
             $db->prepare('INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)')
                 ->execute([$u['id'], hash('sha256', $token), date('Y-m-d H:i:s', time() + 3600)]);
             $link = rtrim($CFG['app_url'] ?? '', '/') . '/#/reset?token=' . $token;
-            sendMail($email, 'Reset your TallyUp password',
-                "Someone asked to reset the password for your TallyUp account.\n\nSet a new password here (the link works for 1 hour):\n$link\n\nIf this wasn't you, ignore this email. Your password stays the same.");
+            sendMail($email, 'Reset your Tally Up password',
+                "Someone asked to reset the password for your Tally Up account.\n\nSet a new password here (the link works for 1 hour):\n$link\n\nIf this wasn't you, ignore this email. Your password stays the same.");
         }
         out(['ok' => true]); // same answer whether or not the email exists
 
@@ -164,8 +164,8 @@ switch ($action) {
         $db->prepare('DELETE FROM shares WHERE owner_id = ? AND member_email = ?')->execute([$me['id'], $email]);
         $db->prepare('INSERT INTO shares (id, owner_id, member_email, role, created_at) VALUES (?, ?, ?, ?, ?)')->execute([uuid(), $me['id'], $email, $r, now()]);
         $who = $me['full_name'] ?: $me['email'];
-        sendMail($email, "$who shared their TallyUp with you",
-            "$who added you to their TallyUp as " . ($r === 'editor' ? 'an editor (you can add and change entries)' : 'a viewer (you can look, not change)') . ".\n\n"
+        sendMail($email, "$who shared their Tally Up with you",
+            "$who added you to their Tally Up as " . ($r === 'editor' ? 'an editor (you can add and change entries)' : 'a viewer (you can look, not change)') . ".\n\n"
             . "Sign in or create an account with this email address at " . rtrim($CFG['app_url'] ?? '', '/') . " and pick their name from the book switcher at the top.");
         out(['ok' => true]);
 
@@ -355,7 +355,7 @@ function deleteAttachment(string $id, string $uid): void {
 function sendMail(string $to, string $subject, string $body): void {
     global $CFG;
     $from = $CFG['mail_from'] ?? ('no-reply@' . ($_SERVER['HTTP_HOST'] ?? 'localhost'));
-    @mail($to, $subject, $body, "From: TallyUp <$from>\r\nContent-Type: text/plain; charset=utf-8");
+    @mail($to, $subject, $body, "From: Tally Up <$from>\r\nContent-Type: text/plain; charset=utf-8");
 }
 function httpGet(string $url): ?string {
     if (function_exists('curl_init')) {
@@ -405,7 +405,7 @@ function firstTimeSetup(string $configFile, bool $reconnect = false): never {
     header('Content-Type: application/json; charset=utf-8');
     if (($_GET['action'] ?? '') !== 'setup') {
         http_response_code(503);
-        echo json_encode(['error' => $reconnect ? 'The saved database password no longer works.' : 'TallyUp needs a one-time setup.', 'setup' => true, 'reconnect' => $reconnect]);
+        echo json_encode(['error' => $reconnect ? 'The saved database password no longer works.' : 'Tally Up needs a one-time setup.', 'setup' => true, 'reconnect' => $reconnect]);
         exit;
     }
     $in = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
@@ -423,9 +423,9 @@ function firstTimeSetup(string $configFile, bool $reconnect = false): never {
     foreach (array_filter(array_map('trim', explode(';', $schema))) as $stmt) $pdo->exec($stmt);
     $proto = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
     $cfg = ['db_host' => $host, 'db_name' => TU_DB_NAME, 'db_user' => TU_DB_USER, 'db_pass' => $pass,
-        'app_url' => $proto . '://' . ($_SERVER['HTTP_HOST'] ?? 'tallyup.sanskar.pro'), 'app_name' => 'TallyUp',
+        'app_url' => $proto . '://' . ($_SERVER['HTTP_HOST'] ?? 'tallyup.sanskar.pro'), 'app_name' => 'Tally Up',
         'mail_from' => 'no-reply@' . preg_replace('/^[^.]+\.(?=[^.]+\.[^.]+$)/', '', $_SERVER['HTTP_HOST'] ?? 'sanskar.pro')];
-    $php = "<?php\n// Written by TallyUp setup. Keeps your database password on this server only (not in GitHub).\nreturn " . var_export($cfg, true) . ";\n";
+    $php = "<?php\n// Written by Tally Up setup. Keeps your database password on this server only (not in GitHub).\nreturn " . var_export($cfg, true) . ";\n";
     if (@file_put_contents($configFile, $php, LOCK_EX) === false)
         fail(500, 'Could not save api/config.php. In hPanel → File Manager, make sure the api folder can be written to, then try again.');
     @chmod($configFile, 0600);

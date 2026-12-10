@@ -82,7 +82,7 @@
         <button class="qa" data-qa="Transfer"><span class="ico" style="background:rgba(122,162,255,.14)">⇄</span><span>Transfer or pay a card<small>Between your accounts</small></span></button>
         <button class="qa" data-qa-sms><span class="ico" style="background:rgba(227,181,91,.14)">✉</span><span>Paste bank SMS<small>UPI and card alerts</small></span></button>
       </div>
-      ${ins.length ? `<div class="section-title"><h2>Insights</h2><span class="muted">${ins.length} things TallyUp noticed</span></div>
+      ${ins.length ? `<div class="section-title"><h2>Insights</h2><span class="muted">${ins.length} things Tally Up noticed</span></div>
       <div class="insights" tabindex="0" aria-label="Insights">${ins.map((i) => `<article class="insight ${i.tone}"><div class="i-title">${esc(i.title)}</div><div class="i-value">${i.isMoney ? money0(i.value) : esc(i.value)}</div><div class="i-body">${esc(i.body)}</div></article>`).join('')}</div>` : ''}
       <div class="grid-2" style="margin-bottom:20px">
         <section class="panel"><div class="panel-head"><h2>Spending pace</h2><span class="muted">${fmonth(thisMonth())} vs last month</span></div><div class="chart short"><canvas id="ch-pace" role="img" aria-label="Spending so far this month compared with last month"></canvas></div>

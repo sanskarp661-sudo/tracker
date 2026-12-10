@@ -251,7 +251,7 @@
           ${P.linked.length ? `<ul class="goal-parts">${P.cash ? `<li><span>Cash put aside</span><span class="num">${money0(P.cash)}</span></li>` : ''}${P.linked.map((i) => `<li><span>${esc(i.name)} <span class="muted">${esc(i.type)}</span></span><span class="num">${money0(C.investmentValue(i, today()))}</span></li>`).join('')}</ul>` : ''}
           <p class="muted" style="margin:12px 0 0">${done ? 'Goal reached. Well done.' : perMonth ? `Save <b class="num">${money0(perMonth)}</b> a month to reach it by ${fdate(g.target_date)}.` : `${money0(left)} to go. Add a target date to see how much to save each month.`}${g.account_id ? `<br>Kept in ${esc(acctName(g.account_id))}` : ''}</p>
           <div class="row" style="margin-top:14px"><button class="btn small" data-goal-add="${g.id}">Add cash</button><button class="btn ghost small" data-edit="goals:${g.id}">Edit</button></div></section>`;
-      }).join('')}</div>` : empty('No goals yet. Add one and TallyUp tells you how much to set aside each month.', 'Add goal', 'goals')));
+      }).join('')}</div>` : empty('No goals yet. Add one and Tally Up tells you how much to set aside each month.', 'Add goal', 'goals')));
     $$('[data-goal-add]').forEach((b) => b.addEventListener('click', () => {
       const g = goals.find((x) => x.id === b.dataset.goalAdd);
       modal(`Add cash to ${esc(g.name)}`, `<label class="f">Amount<input type="number" min="0" step="any" data-amt autofocus></label><p class="hint">Cash you've put aside for this goal. Use a minus sign to take money out. To count an FD, fund or jewellery, edit the goal and link the investment.</p>`,
@@ -348,7 +348,7 @@
   T.after.analytics = function () {
     const mk = S.month || thisMonth();
     const snaps = (S.data.snapshots || []).slice().sort((a, b) => a.month.localeCompare(b.month));
-    append(`<section class="panel" style="margin-top:24px"><div class="panel-head"><h2>Net worth over time</h2><span class="muted">Saved once a month when you open TallyUp</span></div>
+    append(`<section class="panel" style="margin-top:24px"><div class="panel-head"><h2>Net worth over time</h2><span class="muted">Saved once a month when you open Tally Up</span></div>
         ${snaps.length > 1 ? '<div class="chart"><canvas id="ch-nw" role="img" aria-label="Net worth by month"></canvas></div>' : `<p class="muted">The timeline starts this month${snaps[0] ? ` at ${money0(snaps[0].net_worth)}` : ''}. Each month adds a point.</p>`}</section>
       <section class="panel" style="margin-top:24px"><div class="panel-head"><h2>Where the money went</h2><span class="muted">${fmonth(mk)}</span></div><div data-sankey></div></section>
       <section class="panel" style="margin-top:24px"><div class="panel-head"><h2>Spending by day</h2><span class="muted">Last 26 weeks</span></div><div data-heatmap></div></section>`);
@@ -496,15 +496,15 @@
         <p class="muted" style="margin-bottom:0">Alerts also show on the Overview under “Needs attention”.</p></section>
       <section class="panel"><div class="panel-head"><h2>Privacy & lock</h2></div>
         <label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" data-priv-default ${document.body.classList.contains('privacy') ? 'checked' : ''}> Hide amounts (privacy mode)</label>
-        <p class="hint" style="margin-top:4px">Blurs every amount and chart, for using TallyUp in public. Also on the top bar.</p>
+        <p class="hint" style="margin-top:4px">Blurs every amount and chart, for using Tally Up in public. Also on the top bar.</p>
         <h3 style="margin:16px 0 8px">App lock on this device</h3>
-        ${L.enabled() ? `<p class="muted" style="margin:0 0 10px">Locked with a PIN${L.hasBio() ? ' and fingerprint / face' : ''}. Locks after ${L.minutes()} minutes without use and when you reopen TallyUp.</p>
+        ${L.enabled() ? `<p class="muted" style="margin:0 0 10px">Locked with a PIN${L.hasBio() ? ' and fingerprint / face' : ''}. Locks after ${L.minutes()} minutes without use and when you reopen Tally Up.</p>
           <div class="row">${!L.hasBio() && L.bioAvailable() ? '<button class="btn ghost small" data-bio>Also unlock with fingerprint / face</button>' : ''}<select data-lock-min aria-label="Lock after">${[1, 5, 15, 30, 60].map((m) => `<option value="${m}" ${L.minutes() === m ? 'selected' : ''}>Lock after ${m} min</option>`).join('')}</select><button class="btn ghost small" data-lock-off>Turn off lock</button></div>`
           : `<form class="row" data-pin-form><input type="password" inputmode="numeric" pattern="[0-9]*" minlength="4" maxlength="8" placeholder="New PIN (4–8 digits)" data-pin1 aria-label="New PIN" style="width:170px"><input type="password" inputmode="numeric" maxlength="8" placeholder="Repeat PIN" data-pin2 aria-label="Repeat PIN" style="width:140px"><button class="btn ghost small">Set PIN</button></form><p class="hint">The PIN is stored only on this device, as a scrambled hash.</p>`}
       </section></div>
       <div class="grid-2" style="margin-top:24px">
       <section class="panel"><div class="panel-head"><h2>Shared budget (household)</h2></div>
-        ${isLive && owner ? `<p class="muted" style="margin-top:0">Let a partner or family member see your TallyUp, or add entries to it. They sign in with their own account and switch books from the top bar.</p>
+        ${isLive && owner ? `<p class="muted" style="margin-top:0">Let a partner or family member see your Tally Up, or add entries to it. They sign in with their own account and switch books from the top bar.</p>
           <form class="row" data-share-form><input type="email" placeholder="Their email" data-share-email required style="flex:1;min-width:180px"><select data-share-role><option value="viewer">Can view</option><option value="editor">Can add and edit</option></select><button class="btn ghost small">Share</button></form>
           <div data-shares style="margin-top:10px"><p class="hint">Loading…</p></div>` : isLive ? '<p class="muted">You’re looking at a book someone shared with you. Switch back to your own book to manage sharing.</p>' : '<p class="muted">Sharing works on the live site.</p>'}</section>
       <section class="panel"><div class="panel-head"><h2>Auto-categorise rules</h2><button class="btn small" data-add="rules">Add rule</button></div>
@@ -614,7 +614,7 @@
       locked = true; clearTimeout(timer);
       let ov = $('#lock'); if (!ov) { ov = document.createElement('div'); ov.id = 'lock'; document.body.appendChild(ov); }
       document.body.classList.add('is-locked');
-      ov.innerHTML = `<div class="lock-card" role="dialog" aria-modal="true" aria-label="TallyUp is locked"><div class="brand" style="justify-content:center"><span class="brand-mark" aria-hidden="true">${esc(T.APP.charAt(0))}</span>${esc(T.APP)}</div>
+      ov.innerHTML = `<div class="lock-card" role="dialog" aria-modal="true" aria-label="Tally Up is locked"><div class="brand" style="justify-content:center">${T.MARK}</div>
         <h2>Locked</h2><form data-unlock class="stack" style="gap:12px"><input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="Enter your PIN" autocomplete="off" aria-label="PIN" data-pin>
         <button class="btn">Unlock</button>${c.cred ? '<button type="button" class="btn ghost" data-bio-unlock>Use fingerprint / face</button>' : ''}</form><p class="neg" data-lock-err aria-live="polite"></p>
         <button class="link" data-forgot-pin>Forgot PIN? Sign out</button></div>`;
@@ -638,7 +638,7 @@
       setMinutes: (m) => { const c = cfg(); if (c) { c.minutes = m; saveCfg(c); arm(); } },
       async setPin(pin) { const salt = b64(crypto.getRandomValues(new Uint8Array(12))); saveCfg({ salt, pinHash: await hash(pin, salt), minutes: 5 }); arm(); },
       async enableBio() {
-        const cred = await navigator.credentials.create({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: T.APP }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: (S.session.user.email || 'user'), displayName: (S.profile && S.profile.full_name) || 'TallyUp user' },
+        const cred = await navigator.credentials.create({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: T.APP }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: (S.session.user.email || 'user'), displayName: (S.profile && S.profile.full_name) || 'Tally Up user' },
           pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' }, timeout: 60000 } });
         const c = cfg(); c.cred = b64(cred.rawId); saveCfg(c);
       },
