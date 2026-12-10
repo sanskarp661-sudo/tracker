@@ -1,0 +1,5 @@
+# Personal data: never commit these
+supabase/import-*.sql
+data/
+*.json.bak
+.DS_Store
