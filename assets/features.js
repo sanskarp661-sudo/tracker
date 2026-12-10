@@ -47,6 +47,7 @@
     for (const p of s.people) if (p.status === 'Overdue') items.push({ level: 'amber', text: `${esc(p.person)} is past the date to pay back`, sub: money(Math.abs(p.net)), href: '#/people' });
     return items;
   }
+  T.attention = attention;
   T.after.dashboard = function () {
     const beam = $('.beam'); if (!beam) return;
     const items = attention();
@@ -54,7 +55,7 @@
     if (!items.length && !goals.length) return;
     insertAfter(beam, `<div class="grid-2" style="margin-bottom:24px">
       ${items.length ? `<section class="panel"><div class="panel-head"><h2>Needs attention</h2><span class="muted">${items.length}</span></div><div class="attn-list">${items.slice(0, 7).map((i) => `<a class="attn" href="${i.href}"><span class="dot ${i.level}"></span><span><span class="attn-t">${i.text}</span><span class="attn-s">${i.sub}</span></span></a>`).join('')}</div></section>` : '<section class="panel"><div class="panel-head"><h2>Needs attention</h2></div><p class="muted">Nothing right now. Budgets, card limits and bills are all fine.</p></section>'}
-      <section class="panel"><div class="panel-head"><h2>Goals</h2><a href="#/goals">All goals</a></div>${goals.length ? `<div class="lines">${goals.map((g) => `<div class="line"><div>${esc(g.name)}</div><div class="num" style="text-align:right">${money0(g.saved)} <span class="muted">of ${money0(g.target)}</span></div>${meter(num(g.saved) / num(g.target), 2, 2)}</div>`).join('')}</div>` : '<p class="muted">Set a goal, like an emergency fund or a trip, and track it here.</p><button class="btn ghost small" data-add="goals">Add goal</button>'}</section></div>`);
+      <section class="panel"><div class="panel-head"><h2>Goals</h2><a href="#/goals">All goals</a></div>${goals.length ? `<div class="lines">${goals.map((g) => { const P = C.goalProgress(g, S.data.investments, today()); return `<div class="line"><div>${esc(g.name)}</div><div class="num" style="text-align:right">${money0(P.total)} <span class="muted">of ${money0(g.target)}</span></div>${meter(P.pct, 2, 2)}</div>`; }).join('')}</div>` : '<p class="muted">Set a goal, like an emergency fund or a trip, and track it here.</p><button class="btn ghost small" data-add="goals">Add goal</button>'}</section></div>`);
   };
 
   // =====================================================================
@@ -202,8 +203,8 @@
     if ($('#ch-payoff')) {
       const n = Math.max(sb.series.length, av.series.length);
       chart('ch-payoff', { type: 'line', data: { labels: Array.from({ length: n }, (_, i) => (i % 3 === 0 ? monthsFromNow(i) : '')), datasets: [
-        { label: 'Snowball', data: sb.series, borderColor: '#B8893A', backgroundColor: '#B8893A', pointRadius: 0, tension: 0.2 },
-        { label: 'Avalanche', data: av.series, borderColor: '#0F2A26', backgroundColor: '#0F2A26', pointRadius: 0, tension: 0.2 }] },
+        { label: 'Snowball', data: sb.series, borderColor: '#E3B55B', backgroundColor: '#E3B55B', pointRadius: 0, tension: 0.2 },
+        { label: 'Avalanche', data: av.series, borderColor: '#F4F1EA', backgroundColor: '#F4F1EA', pointRadius: 0, tension: 0.2 }] },
         options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom' }, tooltip: tipMoney }, scales: { y: { ticks: { callback: rupeeTick } }, x: { grid: { display: false }, ticks: { autoSkip: false, maxRotation: 0 } } } } });
     }
     $$('[data-prepay]').forEach((el) => el.addEventListener('change', () => { S.prepay = S.prepay || {}; const [id, k] = el.dataset.prepay.split(':'); S.prepay[id] = { ...(S.prepay[id] || {}), [k]: num(el.value) }; render(); }));
@@ -236,21 +237,24 @@
   // =====================================================================
   T.views.goals = function () {
     const goals = S.data.goals || [];
-    const tot = goals.reduce((a, g) => a + num(g.target), 0), sav = goals.reduce((a, g) => a + num(g.saved), 0);
+    const prog = (g) => C.goalProgress(g, S.data.investments, today());
+    const tot = goals.reduce((a, g) => a + num(g.target), 0), sav = goals.reduce((a, g) => a + prog(g).total, 0);
     main(head('Goals', goals.length ? `${money0(sav)} saved towards ${money0(tot)} across ${goals.length} goal${goals.length === 1 ? '' : 's'}.` : 'Save for the things that matter: an emergency fund, a trip, a down payment.', '<button class="btn" data-add="goals">Add goal</button>') +
       (goals.length ? `<div class="goal-grid">${goals.map((g) => {
-        const left = Math.max(0, num(g.target) - num(g.saved)), done = left <= 0;
+        const P = prog(g);
+        const left = Math.max(0, num(g.target) - P.total), done = left <= 0;
         const months = g.target_date ? Math.max(1, C.monthsBetween(new Date(), g.target_date) + 1) : null;
         const perMonth = months && !done ? C.r2(left / months) : null;
         const late = g.target_date && g.target_date < today() && !done;
         return `<section class="panel goal"><div class="panel-head"><h2>${esc(g.name)}</h2>${done ? '<span class="tag green">Reached</span>' : late ? '<span class="tag red">Past date</span>' : ''}</div>
-          <div class="goal-amt"><span class="fig-value">${money0(g.saved)}</span><span class="muted"> of ${money0(g.target)}</span></div>${meter(num(g.saved) / num(g.target), 2, 2)}
+          <div class="goal-amt"><span class="fig-value">${money0(P.total)}</span><span class="muted"> of ${money0(g.target)}</span></div>${meter(P.pct, 2, 2)}
+          ${P.linked.length ? `<ul class="goal-parts">${P.cash ? `<li><span>Cash put aside</span><span class="num">${money0(P.cash)}</span></li>` : ''}${P.linked.map((i) => `<li><span>${esc(i.name)} <span class="muted">${esc(i.type)}</span></span><span class="num">${money0(C.investmentValue(i, today()))}</span></li>`).join('')}</ul>` : ''}
           <p class="muted" style="margin:12px 0 0">${done ? 'Goal reached. Well done.' : perMonth ? `Save <b class="num">${money0(perMonth)}</b> a month to reach it by ${fdate(g.target_date)}.` : `${money0(left)} to go. Add a target date to see how much to save each month.`}${g.account_id ? `<br>Kept in ${esc(acctName(g.account_id))}` : ''}</p>
-          <div class="row" style="margin-top:14px"><button class="btn small" data-goal-add="${g.id}">Add money</button><button class="btn ghost small" data-edit="goals:${g.id}">Edit</button></div></section>`;
+          <div class="row" style="margin-top:14px"><button class="btn small" data-goal-add="${g.id}">Add cash</button><button class="btn ghost small" data-edit="goals:${g.id}">Edit</button></div></section>`;
       }).join('')}</div>` : empty('No goals yet. Add one and TallyUp tells you how much to set aside each month.', 'Add goal', 'goals')));
     $$('[data-goal-add]').forEach((b) => b.addEventListener('click', () => {
       const g = goals.find((x) => x.id === b.dataset.goalAdd);
-      modal(`Add money to ${esc(g.name)}`, `<label class="f">Amount<input type="number" min="0" step="any" data-amt autofocus></label><p class="hint">Use a minus sign to take money out.</p>`,
+      modal(`Add cash to ${esc(g.name)}`, `<label class="f">Amount<input type="number" min="0" step="any" data-amt autofocus></label><p class="hint">Cash you've put aside for this goal. Use a minus sign to take money out. To count an FD, fund or jewellery, edit the goal and link the investment.</p>`,
         '<span></span><div class="row"><button type="button" class="btn ghost" data-close>Cancel</button><button type="button" class="btn" data-save>Save</button></div>');
       const d = dlg(); $('[data-amt]', d).focus();
       const save = async () => { const a = num($('[data-amt]', d).value); if (!a) return errLine('Enter an amount.'); try { await store.update('goals', g.id, { saved: C.r2(num(g.saved) + a) }); d.close(); toast('Goal updated'); reload(); } catch (e) { errLine(e.message); } };
@@ -349,9 +353,9 @@
       <section class="panel" style="margin-top:24px"><div class="panel-head"><h2>Where the money went</h2><span class="muted">${fmonth(mk)}</span></div><div data-sankey></div></section>
       <section class="panel" style="margin-top:24px"><div class="panel-head"><h2>Spending by day</h2><span class="muted">Last 26 weeks</span></div><div data-heatmap></div></section>`);
     if (snaps.length > 1) chart('ch-nw', { type: 'line', data: { labels: snaps.map((s) => fmonth(s.month)), datasets: [
-      { label: 'Net worth', data: snaps.map((s) => s.net_worth), borderColor: '#0F2A26', backgroundColor: '#0F2A26', tension: 0.25 },
-      { label: 'You have', data: snaps.map((s) => s.assets), borderColor: '#2F7D5B', backgroundColor: '#2F7D5B', borderDash: [4, 4], pointRadius: 2 },
-      { label: 'You owe', data: snaps.map((s) => s.obligations), borderColor: '#9E2B3A', backgroundColor: '#9E2B3A', borderDash: [4, 4], pointRadius: 2 }] },
+      { label: 'Net worth', data: snaps.map((s) => s.net_worth), borderColor: '#F4F1EA', backgroundColor: '#F4F1EA', tension: 0.25 },
+      { label: 'You have', data: snaps.map((s) => s.assets), borderColor: '#4ADE9B', backgroundColor: '#4ADE9B', borderDash: [4, 4], pointRadius: 2 },
+      { label: 'You owe', data: snaps.map((s) => s.obligations), borderColor: '#FF6B7A', backgroundColor: '#FF6B7A', borderDash: [4, 4], pointRadius: 2 }] },
       options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom' }, tooltip: tipMoney }, scales: { y: { ticks: { callback: rupeeTick } }, x: { grid: { display: false } } } } });
     $('[data-sankey]').innerHTML = sankey(C.cashFlow(S.data.transactions, mk));
     $('[data-heatmap]').innerHTML = heatmap();
@@ -373,12 +377,12 @@
     const midH = total * scale; const mid = { x: midX, y: (H - midH) / 2, h: midH };
     let ly = mid.y, ry = mid.y; const paths = [];
     const ribbon = (x0, y0, x1, y1, h, color) => `<path d="M${x0},${y0} C${(x0 + x1) / 2},${y0} ${(x0 + x1) / 2},${y1} ${x1},${y1} L${x1},${y1 + h} C${(x0 + x1) / 2},${y1 + h} ${(x0 + x1) / 2},${y0 + h} ${x0},${y0 + h} Z" fill="${color}" fill-opacity=".28"/>`;
-    L.forEach((n, i) => { paths.push(ribbon(n.x + nodeW, n.y, mid.x, ly, n.h, n.name === 'From savings' ? '#9E2B3A' : '#2F7D5B')); ly += n.h; void i; });
-    R.forEach((n, i) => { const c = n.name === 'Kept / saved' ? '#2F7D5B' : n.name === 'Invested' ? '#4F7A8C' : PALETTE[(i + 1) % PALETTE.length]; paths.push(ribbon(mid.x + nodeW, ry, n.x, n.y, n.h, c)); ry += n.h; });
+    L.forEach((n, i) => { paths.push(ribbon(n.x + nodeW, n.y, mid.x, ly, n.h, n.name === 'From savings' ? '#FF6B7A' : '#4ADE9B')); ly += n.h; void i; });
+    R.forEach((n, i) => { const c = n.name === 'Kept / saved' ? '#4ADE9B' : n.name === 'Invested' ? '#7AA2FF' : PALETTE[(i + 1) % PALETTE.length]; paths.push(ribbon(mid.x + nodeW, ry, n.x, n.y, n.h, c)); ry += n.h; });
     const node = (n, color, anchor) => `<rect x="${n.x}" y="${n.y}" width="${nodeW}" height="${n.h}" rx="3" fill="${color}"/><text x="${anchor === 'end' ? n.x - 8 : n.x + nodeW + 8}" y="${n.y + n.h / 2}" dy=".35em" text-anchor="${anchor}" class="sk-label">${esc(n.name)} <tspan class="sk-val">${money0(n.v)}</tspan></text>`;
     return `<div class="table-wrap"><svg viewBox="-10 -6 ${W + 20} ${H + 12}" class="sankey" role="img" aria-label="Income flowing into spending and savings">${paths.join('')}
-      ${L.map((n) => node(n, n.name === 'From savings' ? '#9E2B3A' : '#2F7D5B', 'end')).join('')}<rect x="${mid.x}" y="${mid.y}" width="${nodeW}" height="${mid.h}" rx="3" fill="#0F2A26"/>
-      ${R.map((n, i) => node(n, n.name === 'Kept / saved' ? '#2F7D5B' : n.name === 'Invested' ? '#4F7A8C' : PALETTE[(i + 1) % PALETTE.length], 'start')).join('')}</svg></div>`;
+      ${L.map((n) => node(n, n.name === 'From savings' ? '#FF6B7A' : '#4ADE9B', 'end')).join('')}<rect x="${mid.x}" y="${mid.y}" width="${nodeW}" height="${mid.h}" rx="3" fill="#F4F1EA"/>
+      ${R.map((n, i) => node(n, n.name === 'Kept / saved' ? '#4ADE9B' : n.name === 'Invested' ? '#7AA2FF' : PALETTE[(i + 1) % PALETTE.length], 'start')).join('')}</svg></div>`;
   }
   function heatmap() {
     const end = new Date(); end.setHours(0, 0, 0, 0);
@@ -439,8 +443,8 @@
     $('[data-fy]').addEventListener('change', (e) => { S.fy = +e.target.value; render(); });
     $('[data-tax-csv]').addEventListener('click', () => download(`tax-FY${fy}-${fy + 1}.csv`, ['date,section,description,amount,source'].concat(tax.items.map((i) => [i.date, i.section, i.description, i.amount, i.source].map(csvCell).join(','))).join('\n'), 'text/csv'));
     if ($('#ch-fire')) chart('ch-fire', { type: 'line', data: { labels: res.series.map((r) => new Date().getFullYear() + r.year), datasets: [
-      { label: 'Your money', data: res.series.map((r) => r.corpus), borderColor: '#2F7D5B', backgroundColor: '#2F7D5B', tension: 0.2, pointRadius: 0 },
-      { label: 'Amount needed', data: res.series.map((r) => r.target), borderColor: '#B8893A', backgroundColor: '#B8893A', borderDash: [5, 4], pointRadius: 0 }] },
+      { label: 'Your money', data: res.series.map((r) => r.corpus), borderColor: '#4ADE9B', backgroundColor: '#4ADE9B', tension: 0.2, pointRadius: 0 },
+      { label: 'Amount needed', data: res.series.map((r) => r.target), borderColor: '#E3B55B', backgroundColor: '#E3B55B', borderDash: [5, 4], pointRadius: 0 }] },
       options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom' }, tooltip: tipMoney }, scales: { y: { ticks: { callback: rupeeTick } }, x: { grid: { display: false } } } } });
   };
 

@@ -1,0 +1,231 @@
+/* TallyUp — the Overview (hero, insights, charts) and Quick add. */
+(function () {
+  const T = window.TU;
+  const { S, C, store, $, $$, esc, money, money0, pct, fdate, fmonth, acctName, live, acctOpts, catOpts, today, thisMonth, toast, fail, reload, render,
+    openForm, main, meter, chart, PALETTE, rupeeTick, tipMoney, MONTHS } = T;
+  const num = C.num;
+  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // ---------- category icons ----------
+  const ICONS = { 'Food & Dining': '🍽️', Groceries: '🛒', 'Fuel & Transport': '⛽', Shopping: '🛍️', 'Bills & Utilities': '💡', Rent: '🏠', Health: '💊', Entertainment: '🎬',
+    Travel: '✈️', Education: '🎓', 'Personal Care': '💆', EMI: '🏦', Subscriptions: '🔁', 'Gifts & Donations': '🎁', Business: '💼', 'Other Expense': '🧾', Salary: '💰',
+    'Business Income': '📈', Interest: '🏛️', 'Cashback & Rewards': '🎉', 'Other Income': '➕', 'Transfer / Payment': '↔️', Investment: '📊', Uncategorised: '•' };
+  T.catIcon = (c) => ICONS[c] || '🏷️';
+
+  // ---------- count-up animation for big figures ----------
+  function countUp(el, to, fmt) {
+    if (!el) return;
+    if (reduced() || document.body.classList.contains('privacy')) { el.textContent = fmt(to); return; }
+    const start = performance.now(), dur = 1100;
+    const step = (t) => { const k = Math.min(1, (t - start) / dur), e = 1 - Math.pow(1 - k, 4); el.textContent = fmt(to * e); if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
+
+  // ---------- sparkline (SVG) ----------
+  function sparkline(values) {
+    if (values.length < 2) return '';
+    const W = 260, H = 64, min = Math.min(...values), max = Math.max(...values), span = max - min || 1;
+    const pts = values.map((v, i) => [i * (W / (values.length - 1)), H - 6 - ((v - min) / span) * (H - 14)]);
+    const d = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+    const up = values[values.length - 1] >= values[0];
+    const c = up ? '#4ADE9B' : '#FF6B7A';
+    const last = pts[pts.length - 1];
+    return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Net worth over the last ${values.length} months, ${up ? 'rising' : 'falling'}">
+      <defs><linearGradient id="spk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".35"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient></defs>
+      <path d="${d} L${W} ${H} L0 ${H} Z" fill="url(#spk)"/><path d="${d}" fill="none" stroke="${c}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+      <circle cx="${last[0]}" cy="${last[1]}" r="3.5" fill="${c}"/></svg>`;
+  }
+
+  // =====================================================================
+  // Overview
+  // =====================================================================
+  T.views.dashboard = function () {
+    if (!live().length) return T.vDashboard();
+    const s = C.summary(S.data, today());
+    const hist = C.netWorthHistory(S.data, today(), 12);
+    const prev = hist.length > 1 ? hist[hist.length - 2].net : null;
+    const delta = prev === null ? null : s.netWorth - prev;
+    const f = C.monthFlows(S.data.transactions, thisMonth());
+    const up = C.upcoming(S.data, today(), 30);
+    const ins = C.insights(S.data, today(), money0);
+    const total = s.assets + s.obligations || 1;
+    const haveW = (s.assets / total) * 100;
+    const accts = live();
+    const list = (rows) => `<details><summary>Breakdown</summary><ul class="mini">${rows.map(([a, b]) => `<li><span>${esc(a)}</span><span class="num">${money(b)}</span></li>`).join('') || '<li>Nothing yet</li>'}</ul></details>`;
+    const liquidRows = accts.filter((a) => !['Credit', 'Loan'].includes(a.type)).map((a) => [a.name, s.balances[a.id]]).filter((r) => r[1]);
+    const invRows = (S.data.investments || []).map((i) => [i.name, C.investmentValue(i, today())]);
+    const obRows = [...accts.filter((a) => ['Credit', 'Loan'].includes(a.type)).map((a) => [a.name, s.balances[a.id]]).filter((r) => r[1]), ...s.people.filter((p) => p.net < 0).map((p) => [p.person + ' (owed)', -p.net])];
+    const cats = Object.entries(f.byCategory).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 6);
+    const attn = T.attention ? T.attention() : [];
+    const goals = S.data.goals || [];
+    const groups = {};
+    accts.filter((a) => a.type === 'Credit').forEach((a) => { const c = s.credit.cards[a.id]; const g = c.shared ? c.group : a.name; (groups[g] = groups[g] || { name: g, cards: [], ...c }).cards.push(a.name); });
+
+    main(`<div class="page-head"><div><h1>${T.greeting()}, ${esc(T.firstName())}</h1><p>${fdate(today())} · here is where your money stands.</p></div><div class="row">${T.addTxBtn}</div></div>
+      <section class="beam" aria-label="Balance sheet">${T.guilloche()}
+        <div class="beam-top"><div><div class="beam-eyebrow">Net worth</div><div class="beam-net ${s.netWorth < 0 ? 'neg' : ''}" data-count="${s.netWorth}">${money0(s.netWorth)}</div>
+          <div class="beam-sub">${delta !== null && Math.abs(delta) >= 1 ? `<span class="delta ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '▲' : '▼'} ${money0(Math.abs(delta))}</span><span>since last month</span>` : '<span>What you have minus what you owe</span>'}</div></div>
+          <div class="beam-side">${sparkline(hist.map((h) => h.net))}<span>Liquidity gap</span><b class="${s.liquidityGap < 0 ? 'neg' : 'pos'}">${money0(s.liquidityGap)}</b>Cash in hand minus everything owed now</div></div>
+        <div class="beam-bar" role="img" aria-label="Assets ${money0(s.assets)} against obligations ${money0(s.obligations)}"><div class="have" style="width:${haveW}%"></div><div class="owe" style="width:${100 - haveW}%"></div></div>
+        <div class="beam-legend"><span>You have <b class="pos">${money0(s.assets)}</b></span><span>You owe <b class="neg">${money0(s.obligations)}</b></span></div>
+        <div class="figs">
+          <div class="fig"><div class="fig-label">Liquid reserves</div><div class="fig-value">${money0(s.liquid)}</div><div class="fig-note">Bank, cash and wallets</div>${list(liquidRows)}</div>
+          <div class="fig"><div class="fig-label">Invested</div><div class="fig-value">${money0(s.invested)}</div><div class="fig-note">Current value</div>${list(invRows)}</div>
+          <div class="fig"><div class="fig-label">Owed to you</div><div class="fig-value">${money0(s.receivable)}</div><div class="fig-note">Money people owe you</div>${list(s.people.filter((p) => p.net > 0).map((p) => [p.person, p.net]))}</div>
+          <div class="fig"><div class="fig-label">Total obligations</div><div class="fig-value neg">${money0(s.obligations)}</div><div class="fig-note">Cards ${money0(s.cardOutstanding)}${s.loans ? ` · loans ${money0(s.loans)}` : ''} · people ${money0(s.payable)}</div>${list(obRows)}</div>
+          <div class="fig"><div class="fig-label">Monthly commitments</div><div class="fig-value">${money0(s.monthlyCommitments)}</div><div class="fig-note">Monthly EMIs and subscriptions</div></div>
+        </div>
+      </section>
+      <div class="quick-actions">
+        <button class="qa" data-qa="Expense"><span class="ico" style="background:rgba(255,107,122,.14)">↗</span><span>Add expense<small>Spent money</small></span></button>
+        <button class="qa" data-qa="Income"><span class="ico" style="background:rgba(74,222,155,.14)">↙</span><span>Add income<small>Salary, refunds, interest</small></span></button>
+        <button class="qa" data-qa="Transfer"><span class="ico" style="background:rgba(122,162,255,.14)">⇄</span><span>Transfer or pay a card<small>Between your accounts</small></span></button>
+        <button class="qa" data-qa-sms><span class="ico" style="background:rgba(227,181,91,.14)">✉</span><span>Paste bank SMS<small>UPI and card alerts</small></span></button>
+      </div>
+      ${ins.length ? `<div class="section-title"><h2>Insights</h2><span class="muted">${ins.length} things TallyUp noticed</span></div>
+      <div class="insights" tabindex="0" aria-label="Insights">${ins.map((i) => `<article class="insight ${i.tone}"><div class="i-title">${esc(i.title)}</div><div class="i-value">${i.isMoney ? money0(i.value) : esc(i.value)}</div><div class="i-body">${esc(i.body)}</div></article>`).join('')}</div>` : ''}
+      <div class="grid-2" style="margin-bottom:20px">
+        <section class="panel"><div class="panel-head"><h2>Spending pace</h2><span class="muted">${fmonth(thisMonth())} vs last month</span></div><div class="chart short"><canvas id="ch-pace" role="img" aria-label="Spending so far this month compared with last month"></canvas></div>
+          <div class="lines" style="margin-top:8px">${cats.map(([c, v]) => `<div class="line"><div><span class="cat-ico" aria-hidden="true">${T.catIcon(c)}</span>${esc(c)}</div><div class="num" style="text-align:right;align-self:center">${money0(v)} <span class="muted">${f.expense ? pct(v / f.expense) : ''}</span></div></div>`).join('') || '<p class="muted">No spending yet this month.</p>'}</div></section>
+        <section class="panel"><div class="panel-head"><h2>Cash flow</h2><a href="#/analytics">Full analysis</a></div><div class="chart short"><canvas id="ch-flow" role="img" aria-label="Income and spending for the last 6 months"></canvas></div>
+          <table class="ledger" style="margin-top:8px"><tbody><tr><td>Income this month</td><td class="amt pos">${money(f.income)}</td></tr><tr><td>Spent <span class="sub">Expenses minus refunds</span></td><td class="amt">${money(f.expense)}</td></tr></tbody>
+          <tfoot><tr><td>Saved</td><td class="amt ${f.saved < 0 ? 'neg' : 'pos'}">${money(f.saved)}</td></tr></tfoot></table></section>
+      </div>
+      <div class="grid-2" style="margin-bottom:20px">
+        <section class="panel"><div class="panel-head"><h2>Needs attention</h2><span class="muted">${attn.length || ''}</span></div>${attn.length ? `<div class="attn-list">${attn.slice(0, 6).map((i) => `<a class="attn" href="${i.href}"><span class="dot ${i.level}"></span><span><span class="attn-t">${i.text}</span><span class="attn-s">${i.sub}</span></span></a>`).join('')}</div>` : '<p class="muted">All clear. Budgets, card limits and bills look fine.</p>'}</section>
+        <section class="panel"><div class="panel-head"><h2>Due in the next 30 days</h2><span class="muted num">${money(up.reduce((a, b) => a + (b.amount || 0), 0))}</span></div>
+          ${up.length ? `<table class="ledger"><tbody>${up.map((u) => `<tr><td><span class="cat-ico" aria-hidden="true">${u.kind === 'Card bill' ? '💳' : u.kind === 'EMI' ? '🏦' : '🔁'}</span>${esc(u.name)}<span class="sub" style="margin-left:40px">${esc(u.kind)}</span></td><td style="white-space:nowrap">${u.overdue ? '<span class="tag red">Overdue</span>' : fdate(u.date)}</td><td class="amt">${money(u.amount)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Nothing due. Add card bills and EMIs to see them here.</p>'}</section>
+      </div>
+      <div class="grid-2">
+        <section class="panel"><div class="panel-head"><h2>Credit lines</h2><span class="muted">${s.credit.totalLimit ? `${pct(s.credit.overallUtilisation)} of ${money0(s.credit.totalLimit)} used` : ''}</span></div>
+          ${Object.values(groups).length ? `<div class="lines">${Object.values(groups).map((g) => `<div class="line"><div><b>${esc(g.name)}</b>${g.shared ? `<span class="sub muted" style="display:block;font-size:12px">${esc(g.cards.join(' + '))}</span>` : ''}</div>
+            <div class="num" style="text-align:right">${g.available === null ? money(g.groupUsed) + ' owed' : money0(g.available) + ' free'}<span class="sub muted" style="display:block;font-size:12px">${g.limit ? `${money0(g.groupUsed)} of ${money0(g.limit)}` : 'No limit set'}</span></div>
+            ${g.limit ? meter(g.utilisation, 0.3, 0.7) : ''}</div>`).join('')}</div>` : '<p class="muted">No credit cards yet.</p>'}</section>
+        <section class="panel"><div class="panel-head"><h2>Goals & people</h2><a href="#/goals">All goals</a></div>
+          ${goals.length ? `<div class="lines">${goals.slice(0, 3).map((g) => { const P = C.goalProgress(g, S.data.investments, today()); return `<div class="line"><div>🎯 ${esc(g.name)}</div><div class="num" style="text-align:right">${money0(P.total)} <span class="muted">of ${money0(g.target)}</span></div>${meter(P.pct, 2, 2)}</div>`; }).join('')}</div>` : '<p class="muted" style="margin-top:0">No goals yet. <button class="link" data-add="goals">Add one</button></p>'}
+          ${s.people.filter((p) => p.net !== 0).length ? `<h3 style="margin:16px 0 4px">People</h3><table class="ledger"><tbody>${s.people.filter((p) => p.net !== 0).slice(0, 4).map((p) => `<tr><td>${esc(p.person)}<span class="sub">${p.net > 0 ? 'Owes you' : 'You owe'}</span></td><td class="amt">${T.signed(p.net)}</td></tr>`).join('')}</tbody></table>` : ''}</section>
+      </div>`);
+
+    countUp($('[data-count]'), s.netWorth, money0);
+    $$('[data-qa]').forEach((b) => b.addEventListener('click', () => T.quickAdd(b.dataset.qa)));
+    $('[data-qa-sms]').addEventListener('click', () => T.openImport && T.openImport());
+    // spending pace: cumulative spend by day, this month vs last month
+    const now = new Date(), y = now.getFullYear(), m = now.getMonth();
+    const days = new Date(y, m + 1, 0).getDate();
+    const cum = (yy, mm, upto) => { const d = C.dailySpend(S.data.transactions, C.iso(new Date(yy, mm, 1)), C.iso(new Date(yy, mm + 1, 0))); let run = 0; const out = []; for (let i = 1; i <= days; i++) { if (i > upto) { out.push(null); continue; } run += d[C.iso(new Date(yy, mm, i))] || 0; out.push(C.r2(run)); } return out; };
+    chart('ch-pace', { type: 'line', data: { labels: Array.from({ length: days }, (_, i) => i + 1), datasets: [
+      { label: 'This month', data: cum(y, m, now.getDate()), borderColor: '#E3B55B', backgroundColor: 'rgba(227,181,91,.12)', fill: true, tension: 0.3, pointRadius: 0, borderWidth: 2.5 },
+      { label: 'Last month', data: cum(y, m - 1, days), borderColor: 'rgba(255,255,255,.35)', borderDash: [4, 4], tension: 0.3, pointRadius: 0, borderWidth: 1.5 }] },
+      options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10 } }, tooltip: tipMoney }, scales: { y: { ticks: { callback: rupeeTick } }, x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } } } } });
+    const tr = C.trend(S.data.transactions, thisMonth(), 6);
+    chart('ch-flow', { type: 'bar', data: { labels: tr.map((t) => MONTHS[+t.month.slice(5) - 1]), datasets: [
+      { label: 'Income', data: tr.map((t) => t.income), backgroundColor: '#4ADE9B', borderRadius: 6, maxBarThickness: 18 },
+      { label: 'Spent', data: tr.map((t) => t.expense), backgroundColor: '#E3B55B', borderRadius: 6, maxBarThickness: 18 }] },
+      options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10 } }, tooltip: tipMoney }, scales: { y: { ticks: { callback: rupeeTick } }, x: { grid: { display: false } } } } });
+  };
+  delete T.after.dashboard; // the new Overview includes "Needs attention" and goals itself
+
+  // =====================================================================
+  // Quick add
+  // =====================================================================
+  const usage = (type, field) => {
+    const m = {};
+    const from = C.iso(new Date(Date.now() - 120 * 86400000));
+    for (const t of S.data.transactions || []) if (t.type === type && t.date >= from && t[field]) m[t[field]] = (m[t[field]] || 0) + 1;
+    return Object.entries(m).sort((a, b) => b[1] - a[1]).map((x) => x[0]);
+  };
+  T.quickAdd = function (type) {
+    if (T.bookRole() === 'viewer') return toast('You can view this book but not change it.', true);
+    const d = $('#dlg');
+    const st = { type: ['Expense', 'Income', 'Transfer'].includes(type) ? type : 'Expense', amount: '', category: null, from: null, to: null, description: '', date: today(), tags: null };
+    const catsFor = (t) => {
+      const kind = t === 'Income' ? 'income' : 'expense';
+      const all = catOpts(kind).map((c) => c[0]);
+      const used = usage(t, 'category').filter((c) => all.includes(c));
+      return [...new Set([...used, ...all])];
+    };
+    const acctsFor = (field) => {
+      const all = live().map((a) => a.id);
+      const used = usage(st.type, field === 'to' ? 'to_account_id' : 'from_account_id').filter((id) => all.includes(id));
+      return [...new Set([...used, ...all])];
+    };
+    let drawing = false;
+    const draw = () => { if (drawing) return; drawing = true; try { drawInner(); } finally { drawing = false; } };
+    const drawInner = () => {
+      const cats = catsFor(st.type);
+      const showCats = cats.slice(0, 9);
+      if (st.category && !showCats.includes(st.category)) showCats.push(st.category);
+      const accChips = (field, label) => `<div class="qa-label">${label}</div><div class="chips">${acctsFor(field).slice(0, 8).map((id) => `<button type="button" class="chip ${st[field] === id ? 'on' : ''}" data-acc="${field}:${id}">${esc(acctName(id))}</button>`).join('')}</div>`;
+      const yest = C.iso(new Date(Date.now() - 86400000));
+      d.className = 'qa-sheet';
+      d.innerHTML = `<form method="dialog" novalidate><div class="modal-head"><h2>Quick add</h2><button type="button" class="x" aria-label="Close" data-close>×</button></div>
+        <div class="modal-body">
+          <div class="seg" role="tablist">${['Expense', 'Income', 'Transfer'].map((t) => `<button type="button" class="${st.type === t ? 'on' : ''}" data-t="${t}" role="tab" aria-selected="${st.type === t}">${t}</button>`).join('')}</div>
+          <div class="qa-amount"><span>${esc(T.base() === 'INR' ? '₹' : T.base())}</span><input type="number" inputmode="decimal" step="any" min="0" placeholder="0" value="${esc(st.amount)}" data-amt aria-label="Amount"></div>
+          <input data-desc placeholder="${st.type === 'Income' ? 'From where? e.g. Salary' : st.type === 'Transfer' ? 'What for? e.g. Card bill' : 'Where? e.g. Swiggy, rent'}" value="${esc(st.description)}" list="qa-desc" style="width:100%;margin:6px 0 14px" aria-label="Description">
+          <datalist id="qa-desc">${[...new Set((S.data.transactions || []).filter((t) => t.type === st.type).map((t) => t.description).filter(Boolean))].slice(0, 200).map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
+          ${st.type !== 'Transfer' ? `<div class="qa-label">Category</div><div class="chips">${showCats.map((c) => `<button type="button" class="chip ${st.category === c ? 'on' : ''}" data-cat="${esc(c)}"><span aria-hidden="true">${T.catIcon(c)}</span>${esc(c)}</button>`).join('')}
+            ${cats.length > showCats.length ? `<select data-morecat aria-label="More categories" style="padding:7px 10px;border-radius:12px"><option value="">More…</option>${cats.filter((c) => !showCats.includes(c)).map((c) => `<option>${esc(c)}</option>`).join('')}</select>` : ''}</div>` : ''}
+          ${st.type === 'Expense' ? accChips('from', 'Paid from') : st.type === 'Income' ? accChips('to', 'Received in') : accChips('from', 'From') + accChips('to', 'To')}
+          <div class="qa-label">When</div><div class="chips"><button type="button" class="chip ${st.date === today() ? 'on' : ''}" data-date="${today()}">Today</button><button type="button" class="chip ${st.date === yest ? 'on' : ''}" data-date="${yest}">Yesterday</button>
+            <input type="date" value="${st.date}" data-date-in aria-label="Date" style="padding:7px 10px;border-radius:12px"></div>
+          <p class="hint err-line neg" aria-live="polite"></p></div>
+        <div class="modal-foot"><button type="button" class="link" data-more title="Split, receipt, tags, tax and currency">More options</button>
+          <div class="row"><button type="button" class="btn ghost" data-save-next>Save & add another</button><button class="btn" type="submit">Save</button></div></div></form>`;
+      const amt = $('[data-amt]', d);
+      const fit = () => { amt.style.width = Math.max(2, String(amt.value || '0').length + 0.6) + 'ch'; };
+      fit();
+      amt.addEventListener('input', () => { st.amount = amt.value; fit(); });
+      const desc = $('[data-desc]', d);
+      desc.addEventListener('input', () => (st.description = desc.value));
+      desc.addEventListener('change', () => {
+        if (drawing || !desc.isConnected) return;
+        st.description = desc.value;
+        const hit = C.applyRules(S.data.rules, { description: st.description });
+        const prev = (S.data.transactions || []).find((t) => t.type === st.type && t.description === st.description);
+        if (hit && hit.category && !st.category) st.category = hit.category;
+        else if (prev && !st.category) st.category = prev.category;
+        if (hit && hit.tags) st.tags = hit.tags;
+        if (prev && st.type === 'Expense' && !st.from) st.from = prev.from_account_id;
+        draw(); $('[data-desc]', d).focus();
+      });
+      $$('[data-t]', d).forEach((b) => b.addEventListener('click', () => { st.type = b.dataset.t; st.category = null; draw(); $('[data-amt]', d).focus(); }));
+      $$('[data-cat]', d).forEach((b) => b.addEventListener('click', () => { st.category = st.category === b.dataset.cat ? null : b.dataset.cat; draw(); }));
+      const mc = $('[data-morecat]', d); if (mc) mc.addEventListener('change', () => { st.category = mc.value || null; draw(); });
+      $$('[data-acc]', d).forEach((b) => b.addEventListener('click', () => { const [f, id] = b.dataset.acc.split(':'); st[f] = st[f] === id ? null : id; draw(); }));
+      $$('[data-date]', d).forEach((b) => b.addEventListener('click', () => { st.date = b.dataset.date; draw(); }));
+      $('[data-date-in]', d).addEventListener('change', (e) => { st.date = e.target.value || today(); draw(); });
+      $$('[data-close]', d).forEach((b) => b.addEventListener('click', () => d.close()));
+      $('[data-more]', d).addEventListener('click', () => { d.className = ''; openForm('transactions', toRow()); });
+      $('form', d).addEventListener('submit', (e) => { e.preventDefault(); save(false); });
+      $('[data-save-next]', d).addEventListener('click', () => save(true));
+    };
+    const toRow = () => {
+      const isTransfer = st.type === 'Transfer';
+      const toCredit = isTransfer && st.to && (live().find((a) => a.id === st.to) || {}).type === 'Credit';
+      return { date: st.date, type: toCredit ? 'Card Bill Payment' : st.type, description: st.description || null, amount: num(st.amount) || null,
+        category: isTransfer ? 'Transfer / Payment' : st.category, from_account_id: st.type === 'Income' ? null : st.from, to_account_id: st.type === 'Expense' ? null : st.to, tags: st.tags };
+    };
+    const save = async (again) => {
+      const err = (m) => { $('.err-line', d).textContent = m; };
+      const r = toRow();
+      if (!(r.amount > 0)) { $('[data-amt]', d).focus(); return err('Enter an amount.'); }
+      if (st.type === 'Expense' && !st.from) return err('Choose the account you paid from.');
+      if (st.type === 'Income' && !st.to) return err('Choose the account it came into.');
+      if (st.type === 'Transfer' && (!st.from || !st.to)) return err('Choose both accounts.');
+      if (st.type === 'Transfer' && st.from === st.to) return err('Choose two different accounts.');
+      if (!r.description) r.description = st.type === 'Transfer' ? `${acctName(st.from)} → ${acctName(st.to)}` : r.category || st.type;
+      try {
+        await store.insert('transactions', r);
+        toast(`Saved ${money(r.amount)}${r.category && st.type !== 'Transfer' ? ' · ' + r.category : ''}`);
+        S.data = await store.loadAll();
+        if (again) { Object.assign(st, { amount: '', description: '', tags: null, category: null }); draw(); $('[data-amt]', d).focus(); }
+        else { d.close(); d.className = ''; render(); }
+      } catch (e) { err(e.message); }
+    };
+    draw();
+    d.addEventListener('close', () => { d.className = ''; }, { once: true });
+    if (!d.open) d.showModal();
+    $('[data-amt]', d).focus();
+  };
+})();

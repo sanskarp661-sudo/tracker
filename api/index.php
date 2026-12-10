@@ -388,7 +388,7 @@ function clean(string $t, $row, bool $isNew): array {
             case 'a': // an account id must belong to this book
                 $q = $db->prepare('SELECT 1 FROM accounts WHERE id = ? AND user_id = ?'); $q->execute([(string)$v, $uid]);
                 $v = $q->fetch() ? (string)$v : null; break;
-            default: $v = mb_substr(trim((string)$v), 0, 500);
+            default: $v = mb_substr(trim((string)$v), 0, $c === 'investment_ids' ? 1000 : 500);
         }
         if (isset($ENUMS["$t.$c"]) && $v !== null && !in_array($v, $ENUMS["$t.$c"], true)) fail(422, "“$v” is not allowed for $c.");
         $out[$c] = $v;

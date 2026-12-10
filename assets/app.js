@@ -58,7 +58,7 @@
   // ---------- options ----------
   const ACCOUNT_TYPES = ['Bank', 'Credit', 'Loan', 'Cash', 'Wallet'];
   const TX_TYPES = ['Expense', 'Income', 'Refund', 'Transfer', 'Card Bill Payment', 'Investment'];
-  const INV_TYPES = ['Fixed Deposit', 'Recurring Deposit', 'Mutual Fund', 'Stocks', 'PPF', 'EPF', 'NPS', 'Gold', 'Bonds', 'Crypto', 'Other'];
+  const INV_TYPES = ['Fixed Deposit', 'Recurring Deposit', 'Mutual Fund', 'Stocks', 'PPF', 'EPF', 'NPS', 'Gold', 'Jewellery', 'Real Estate', 'Bonds', 'Crypto', 'Other'];
   const FREQS = ['Monthly', 'Quarterly', 'Half-yearly', 'Yearly'];
   const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'AUD', 'CAD', 'JPY', 'CHF', 'THB', 'NZD'];
   const allTags = () => [...new Set((S.data.transactions || []).flatMap((t) => String(t.tags || '').split(',').map((x) => x.trim()).filter(Boolean)))].sort();
@@ -170,7 +170,7 @@
         { k: 'invested', l: 'Amount invested', t: 'number', req: true },
         { k: 'current_value', l: 'Current value', t: 'number', show: (v) => v.type !== 'Fixed Deposit', hint: () => 'Update this when you check the app or statement.' },
         { k: 'interest_rate', l: 'Interest rate (% a year)', t: 'number', scale: 100, show: (v) => ['Fixed Deposit', 'Recurring Deposit', 'PPF', 'EPF', 'Bonds'].includes(v.type) },
-        { k: 'monthly_sip', l: 'Monthly SIP', t: 'number', show: (v) => ['Mutual Fund', 'Stocks', 'NPS', 'Recurring Deposit', 'Other'].includes(v.type) },
+        { k: 'monthly_sip', l: 'Monthly SIP', t: 'number', show: (v) => ['Mutual Fund', 'Stocks', 'NPS', 'Recurring Deposit', 'Gold', 'Other'].includes(v.type) },
         { k: 'start_date', l: 'Start date', t: 'date', req: (v) => v.type === 'Fixed Deposit' },
         { k: 'maturity_date', l: 'Maturity date', t: 'date' },
         { k: 'tax_section', l: 'Tax deduction', t: 'select', opts: () => [['', 'Not tax-deductible'], ...Object.keys(C.TAX_SECTIONS).map((x) => [x, x])] },
@@ -202,9 +202,12 @@
       fields: [
         { k: 'name', l: 'Goal', t: 'text', req: true, wide: true, ph: 'Emergency fund, Goa trip, house down payment…' },
         { k: 'target', l: 'Target amount', t: 'number', req: true },
-        { k: 'saved', l: 'Saved so far', t: 'number', def: 0 },
         { k: 'target_date', l: 'Target date', t: 'date' },
-        { k: 'account_id', l: 'Kept in', t: 'select', opts: () => [['', 'Not set'], ...acctOpts(['Bank', 'Cash', 'Wallet'])] },
+        { k: 'investment_ids', l: 'Investments that count towards this goal', t: 'multi', wide: true,
+          opts: () => (S.data.investments || []).map((i) => [i.id, `${i.name} · ${i.type} · ${money0(C.investmentValue(i, today()))}`]),
+          hint: () => ((S.data.investments || []).length ? 'Their current value is added to the goal automatically, so FDs, funds, gold and jewellery all count.' : 'Add FDs, mutual funds, gold or jewellery under Investments, then link them here.') },
+        { k: 'saved', l: 'Cash put aside (not invested)', t: 'number', def: 0, hint: () => 'Money kept in a bank, cash or wallet for this goal.' },
+        { k: 'account_id', l: 'Cash kept in', t: 'select', opts: () => [['', 'Not set'], ...acctOpts(['Bank', 'Cash', 'Wallet'])] },
         { k: 'notes', l: 'Notes', t: 'textarea', wide: true },
       ],
     },
@@ -249,6 +252,11 @@
         if (f.t === 'check') return `<label class="f${wide}" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="${id}" data-k="${f.k}" ${cur ? 'checked' : ''}> ${lab}</label>`;
         if (f.t === 'select') return `<label class="f${wide}">${lab}<select id="${id}" data-k="${f.k}"${req}>${val(f.opts, v).map(([o, t]) => `<option value="${esc(o)}" ${String(o) === String(cur ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>${hint}</label>`;
         if (f.t === 'textarea') return `<label class="f${wide}">${lab}<textarea id="${id}" data-k="${f.k}" rows="2">${esc(cur)}</textarea>${hint}</label>`;
+        if (f.t === 'multi') {
+          const sel = String(cur || '').split(',').map((x) => x.trim()).filter(Boolean);
+          const opts = val(f.opts, v);
+          return `<div class="f wide"><span class="f-label">${lab}</span>${opts.length ? `<div class="multi">${opts.map(([o, t]) => `<label class="chip-check"><input type="checkbox" data-multi="${f.k}" value="${esc(o)}" ${sel.includes(String(o)) ? 'checked' : ''}> <span>${esc(t)}</span></label>`).join('')}</div>` : ''}${hint}</div>`;
+        }
         if (f.t === 'splits') {
           const sp = Array.isArray(cur) ? cur : C.parseSplits({ splits: cur });
           const used = sp.reduce((a, x) => a + C.num(x.amount), 0);
@@ -280,7 +288,9 @@
         if (spec.onChange) await spec.onChange(v, f.k, ctx);
         if (spec.fields.some((x) => x.show || typeof x.l === 'function' || typeof x.opts === 'function' || x.t === 'splits') && (['select', 'check'].includes(f.t) || f.k === 'amount')) ctx.redraw();
       }));
-      const readSplits = () => { if (!$('.splits', dlg)) return; v.splits = $$('[data-split-cat]', dlg).map((sel) => ({ category: sel.value, amount: C.num($(`[data-split-amt="${sel.dataset.splitCat}"]`, dlg).value) })); };
+      const readMulti = () => { const ks = [...new Set($$('[data-multi]', dlg).map((x) => x.dataset.multi))]; ks.forEach((k) => { v[k] = $$(`[data-multi="${k}"]`, dlg).filter((x) => x.checked).map((x) => x.value).join(',') || null; }); };
+      $$('[data-multi]', dlg).forEach((x) => x.addEventListener('change', readMulti));
+      const readSplits = () => { readMulti(); if (!$('.splits', dlg)) return; v.splits = $$('[data-split-cat]', dlg).map((sel) => ({ category: sel.value, amount: C.num($(`[data-split-amt="${sel.dataset.splitCat}"]`, dlg).value) })); };
       $$('[data-split-cat],[data-split-amt]', dlg).forEach((el) => el.addEventListener('change', () => { if (drawing || !el.isConnected) return; $$('[data-k]', dlg).forEach(read); readSplits(); ctx.redraw(); }));
       $$('[data-split-del]', dlg).forEach((b) => b.addEventListener('click', () => { $$('[data-k]', dlg).forEach(read); readSplits(); v.splits.splice(+b.dataset.splitDel, 1); draw(); }));
       const addSplit = $('[data-split-add]', dlg);
@@ -389,15 +399,17 @@
         <div class="side-foot">${esc(name)}<br>${store.mode === 'demo' ? 'Demo mode, saved in this browser<br>' : ''}<button data-signout>Sign out</button></div>
       </aside>
       <main class="main" id="main">${content}</main>
+      <button class="fab" data-fab aria-label="Quick add a transaction" title="Quick add (N)">+</button>
       <nav class="mobile-bar" aria-label="Main">${MOBILE_NAV.map(([k, t]) => `<a href="#/${k}" class="${S.route === k ? 'on' : ''}">${t}</a>`).join('')}</nav>
     </div>`;
     $('[data-signout]').addEventListener('click', async () => { await store.signOut(); });
+    $('[data-fab]').addEventListener('click', () => (window.TU.quickAdd ? window.TU.quickAdd() : openForm('transactions', null)));
     void sum;
   }
   const head = (title, sub, actions = '') => `<div class="page-head"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div><div class="row">${actions}</div></div>`;
-  const addTxBtn = '<button class="btn" data-add-tx>Add transaction</button>';
+  const addTxBtn = '<button class="btn" data-add-tx>Add transaction <span class="kbd" style="border-color:rgba(0,0,0,.25);color:inherit">N</span></button>';
   function wireCommon() {
-    $$('[data-add-tx]').forEach((b) => b.addEventListener('click', () => openForm('transactions', null)));
+    $$('[data-add-tx]').forEach((b) => b.addEventListener('click', () => (window.TU.quickAdd ? window.TU.quickAdd(b.dataset.addTx || 'Expense') : openForm('transactions', null))));
     $$('[data-add]').forEach((b) => b.addEventListener('click', () => openForm(b.dataset.add, null)));
     $$('[data-edit]').forEach((r) => r.addEventListener('click', (e) => {
       if (e.target.closest('button,a') && !e.target.closest('[data-edit]').isSameNode(e.target.closest('button,a'))) return;
@@ -737,10 +749,10 @@
   }
 
   // ---------- analysis ----------
-  const PALETTE = ['#0F2A26', '#B8893A', '#2F7D5B', '#9E2B3A', '#4F7A8C', '#7B6A9E', '#C9A66B', '#5E8F6A', '#8A5A44', '#6E7F7A', '#A66B7A', '#3E5A50'];
+  const PALETTE = ['#E3B55B', '#4ADE9B', '#7AA2FF', '#FF6B7A', '#B490FF', '#5EEAD4', '#F59E6B', '#F472B6', '#A3E635', '#94A3B8', '#FCD34D', '#60A5FA'];
   function chart(id, cfg) {
     if (!window.Chart) { const el = $('#' + id); if (el) el.parentElement.innerHTML = '<p class="muted">Charts need an internet connection to load.</p>'; return; }
-    Chart.defaults.font.family = "'Manrope', system-ui, sans-serif"; Chart.defaults.color = '#4D5C58'; Chart.defaults.borderColor = '#EBEFEC';
+    Chart.defaults.font.family = "'Manrope', system-ui, sans-serif"; Chart.defaults.color = '#9C9A94'; Chart.defaults.borderColor = 'rgba(255,255,255,0.06)';
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) Chart.defaults.animation = false;
     S.charts.push(new Chart($('#' + id), cfg));
   }
@@ -791,21 +803,21 @@
     $('[data-n]').addEventListener('change', (e) => { location.hash = '#/analytics?n=' + e.target.value; });
     const labels = tr.map((t) => fmonth(t.month));
     chart('ch-trend', { type: 'bar', data: { labels, datasets: [
-      { label: 'Income', data: tr.map((t) => t.income), backgroundColor: '#2F7D5B', borderRadius: 4, maxBarThickness: 26 },
-      { label: 'Spent', data: tr.map((t) => t.expense), backgroundColor: '#B8893A', borderRadius: 4, maxBarThickness: 26 },
-      { label: 'Saved', type: 'line', data: tr.map((t) => t.saved), borderColor: '#0F2A26', backgroundColor: '#0F2A26', pointRadius: 2, tension: 0.25 }] },
+      { label: 'Income', data: tr.map((t) => t.income), backgroundColor: '#4ADE9B', borderRadius: 4, maxBarThickness: 26 },
+      { label: 'Spent', data: tr.map((t) => t.expense), backgroundColor: '#E3B55B', borderRadius: 4, maxBarThickness: 26 },
+      { label: 'Saved', type: 'line', data: tr.map((t) => t.saved), borderColor: '#F4F1EA', backgroundColor: '#F4F1EA', pointRadius: 2, tension: 0.25 }] },
       options: { maintainAspectRatio: false, plugins: { tooltip: tipMoney, legend: { position: 'bottom' } }, scales: { y: { ticks: { callback: rupeeTick } }, x: { grid: { display: false } } } } });
     if (cats.length) chart('ch-cat', { type: 'doughnut', data: { labels: cats.map((c) => c[0]), datasets: [{ data: cats.map((c) => c[1]), backgroundColor: cats.map((_, i) => PALETTE[i % PALETTE.length]), borderColor: '#fff', borderWidth: 2 }] },
       options: { maintainAspectRatio: false, cutout: '62%', plugins: { legend: { display: false }, tooltip: tipMoney } } });
     chart('ch-bs', { type: 'bar', data: { labels: ['You have', 'You owe'], datasets: [
-      { label: 'Bank, cash & wallets', data: [s.liquid, 0], backgroundColor: '#0F2A26' }, { label: 'Investments', data: [s.invested, 0], backgroundColor: '#2F7D5B' },
-      { label: 'Owed to you', data: [s.receivable, 0], backgroundColor: '#9CC5AE' }, { label: 'Credit cards', data: [0, s.cardOutstanding], backgroundColor: '#9E2B3A' },
-      { label: 'Owed to people', data: [0, s.payable], backgroundColor: '#D9A0A8' }] },
+      { label: 'Bank, cash & wallets', data: [s.liquid, 0], backgroundColor: '#F4F1EA' }, { label: 'Investments', data: [s.invested, 0], backgroundColor: '#4ADE9B' },
+      { label: 'Owed to you', data: [s.receivable, 0], backgroundColor: '#A7F3D0' }, { label: 'Credit cards', data: [0, s.cardOutstanding], backgroundColor: '#FF6B7A' },
+      { label: 'Owed to people', data: [0, s.payable], backgroundColor: '#FFB3BD' }] },
       options: { indexAxis: 'y', maintainAspectRatio: false, plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${money(c.parsed.x)}` } } }, scales: { x: { stacked: true, ticks: { callback: rupeeTick } }, y: { stacked: true, grid: { display: false } } } } });
     if (credit.length) {
       const seen = new Set(), g = [];
       credit.forEach((a) => { const c = s.credit.cards[a.id]; if (!c.limit) return; const k = c.shared ? c.group : a.id; if (seen.has(k)) return; seen.add(k); g.push({ name: c.shared ? c.group : a.name, u: c.utilisation }); });
-      chart('ch-util', { type: 'bar', data: { labels: g.map((x) => x.name), datasets: [{ label: 'Used', data: g.map((x) => C.r2(x.u * 100)), backgroundColor: g.map((x) => (x.u > 0.7 ? '#9E2B3A' : x.u > 0.3 ? '#B8893A' : '#2F7D5B')), borderRadius: 2, maxBarThickness: 22 }] },
+      chart('ch-util', { type: 'bar', data: { labels: g.map((x) => x.name), datasets: [{ label: 'Used', data: g.map((x) => C.r2(x.u * 100)), backgroundColor: g.map((x) => (x.u > 0.7 ? '#FF6B7A' : x.u > 0.3 ? '#E3B55B' : '#4ADE9B')), borderRadius: 2, maxBarThickness: 22 }] },
         options: { indexAxis: 'y', maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${c.parsed.x}% of limit used` } } }, scales: { x: { max: 100, ticks: { callback: (v) => v + '%' } }, y: { grid: { display: false } } } } });
     }
     const totals = {}; tr.forEach((t) => Object.entries(t.byCategory).forEach(([c, v]) => (totals[c] = (totals[c] || 0) + v)));
@@ -962,7 +974,7 @@
     } catch (e) { fail(e); } finally { S.loading = false; }
   }
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'n' && S.session && S.data && !dlg.open && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !e.metaKey && !e.ctrlKey) { e.preventDefault(); openForm('transactions', null); }
+    if (e.key === 'n' && S.session && S.data && !dlg.open && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !e.metaKey && !e.ctrlKey) { e.preventDefault(); if (window.TU.quickAdd) window.TU.quickAdd(); else openForm('transactions', null); }
   });
   try { if (localStorage.getItem('tu-privacy')) document.body.classList.add('privacy'); } catch (e) { /* */ }
   parseRoute();
@@ -970,7 +982,7 @@
   window.TU = Object.assign(window.TU || {}, {
     S, C, store, CFG, APP, $, $$, esc, money, money0, pct, fdate, fmonth, signed, acctName, live, acctOpts, catOpts, allTags, base, today, thisMonth,
     toast, fail, reload, render, openForm, FORMS, head, main, empty, meter, chart, PALETTE, rupeeTick, tipMoney, download, csvCell, parseCSV, addTxBtn, bookRole,
-    TX_TYPES, MONTHS, budgetLine, destroyCharts, authLayout,
+    TX_TYPES, MONTHS, budgetLine, destroyCharts, authLayout, vDashboard, greeting, firstName, guilloche, setFormValue: null,
   });
   function renderSetup(reconnect) {
     authLayout(`<h2>${reconnect ? 'Reconnect the database' : 'Finish setting up'}</h2><p class="muted" style="margin:0">${reconnect ? 'The database password was changed in hPanel, so the site can’t open the database. Enter the current password of the <b>u250373472_tallyup</b> database. Your data is safe.' : 'This is a one-time step for the site owner. Enter the password of the <b>u250373472_tallyup</b> database. You can see or change it in hPanel → Databases.'}</p>

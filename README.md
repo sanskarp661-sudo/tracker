@@ -45,6 +45,7 @@ Once `config.php` is in place, the yellow "Demo mode" note disappears and accoun
 
 
 ## Features
+- **Overview:** net worth with a 12-month trend; smart insights (spending pace, month-end forecast, unusual spends, emergency cushion, yearly subscription cost and more); spending-pace and cash-flow charts. Quick add (press N, or the + button) for fast entries.
 - **Accounts:** bank accounts, credit cards (with shared limits), loans, cash and wallets. Every balance is worked out from its transactions.
 - **Transactions:**
   - Tags, splits across several categories, receipt photos or PDFs, and foreign currency at live exchange rates.
@@ -59,7 +60,7 @@ Once `config.php` is in place, the yellow "Demo mode" note disappears and accoun
 
   Alerts show at 75%, 90% and 100% of a budget.
 - **Debt:** snowball vs avalanche payoff planner; card-limit use (flagged above 30%); loan schedule with prepayment savings; EMI calculator.
-- **Goals:** savings goals, with the monthly amount needed to reach each one.
+- **Goals:** savings goals, with the monthly amount needed to reach each one. Link FDs, mutual funds, gold or jewellery, and their current value counts towards the goal.
 - **Investments:** current value (FD interest worked out automatically), asset allocation, CAGR and portfolio XIRR.
 - **Lent & borrowed:** netted per person, plus "split a bill".
 - **Analysis:**

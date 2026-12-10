@@ -469,6 +469,121 @@
   // ---------- foreign currency ----------
   function convert(amount, rate) { return r2(num(amount) * (num(rate) || 1)); }
 
+
+  // ---------- net worth history, rebuilt from transactions ----------
+  function netWorthHistory(state, asOf, months) {
+    const out = [];
+    const end0 = toDate(asOf);
+    for (let i = months - 1; i >= 0; i--) {
+      const firstNext = new Date(end0.getFullYear(), end0.getMonth() - i + 1, 1);
+      const end = i === 0 ? end0 : new Date(firstNext.getTime() - DAY);
+      const e = iso(end);
+      const st = {
+        accounts: state.accounts || [],
+        transactions: (state.transactions || []).filter((t) => !t.date || t.date <= e),
+        investments: (state.investments || []).filter((x) => !x.start_date || x.start_date <= e),
+        ledger: (state.ledger || []).filter((x) => !x.date || x.date <= e),
+        recurring: [], card_bills: [],
+      };
+      const s = summary(st, e);
+      out.push({ month: monthKey(end), assets: s.assets, obligations: s.obligations, net: s.netWorth, liquid: s.liquid });
+    }
+    return out;
+  }
+
+  // ---------- goals: cash put aside + current value of linked investments ----------
+  function goalProgress(goal, investments, asOf) {
+    const ids = String(goal.investment_ids || '').split(',').map((x) => x.trim()).filter(Boolean);
+    const linked = (investments || []).filter((i) => ids.includes(i.id));
+    const invested = r2(linked.reduce((a, i) => a + investmentValue(i, asOf), 0));
+    const cash = num(goal.saved);
+    return { cash, invested, linked, total: r2(cash + invested), pct: num(goal.target) ? (cash + invested) / num(goal.target) : 0 };
+  }
+
+  // ---------- smart insights ----------
+  function insights(state, asOf, fmt) {
+    fmt = fmt || ((x) => String(r2(x)));
+    const today = toDate(asOf), day = today.getDate(), mk = monthKey(today);
+    const prevMk = monthKey(addMonths(new Date(today.getFullYear(), today.getMonth(), 1), -1));
+    const daysIn = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+    const txns = state.transactions || [];
+    const spendUpTo = (m, d) => txns.reduce((s, t) => {
+      if (monthKey(t.date) !== m || toDate(t.date).getDate() > d) return s;
+      return s + (t.type === 'Expense' ? num(t.amount) : t.type === 'Refund' ? -num(t.amount) : 0);
+    }, 0);
+    const out = [];
+    const cur = monthFlows(txns, mk), prev = monthFlows(txns, prevMk);
+    const soFar = spendUpTo(mk, day), prevSoFar = spendUpTo(prevMk, day);
+    if (soFar > 0 && prevSoFar > 0) {
+      const ch = (soFar - prevSoFar) / prevSoFar;
+      if (Math.abs(ch) >= 0.1) out.push({ key: 'pace', tone: ch > 0 ? 'warn' : 'good', weight: ch > 0 ? 3 : 2, title: ch > 0 ? 'Spending faster than last month' : 'Spending slower than last month',
+        value: (ch > 0 ? '+' : '') + Math.round(ch * 100) + '%', body: `${fmt(soFar)} so far this month vs ${fmt(prevSoFar)} by day ${day} last month.`, money: [soFar, prevSoFar] });
+    }
+    if (day >= 5 && soFar > 0) {
+      const forecast = r2(soFar / day * daysIn);
+      const limit = (state.budgets || []).reduce((s, b) => s + num(b.monthly_limit), 0);
+      const vs = limit || prev.expense;
+      out.push({ key: 'forecast', tone: vs && forecast > vs * 1.05 ? 'bad' : 'info', weight: vs && forecast > vs * 1.05 ? 4 : 1, title: 'Month-end forecast', value: forecast, isMoney: true,
+        body: vs ? `At this pace you'll spend about this much by ${daysIn} ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][today.getMonth()]}, ${forecast > vs ? 'above' : 'within'} your ${limit ? 'total budget' : 'spending last month'} of ${fmt(vs)}.` : 'At your current daily pace.', ref: vs });
+    }
+    const cats = Object.entries(cur.byCategory).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+    if (cats.length) {
+      const [c, v] = cats[0], pv = prev.byCategory[c] || 0;
+      out.push({ key: 'topcat', tone: 'info', weight: 1, title: `Most spent on ${c}`, value: v, isMoney: true,
+        body: cur.expense ? `${Math.round(v / cur.expense * 100)}% of this month's spending${pv ? `, ${v > pv ? 'up' : 'down'} from ${fmt(pv)} last month` : ''}.` : '' });
+    }
+    // unusual spend: more than 3× the typical expense of the last 90 days
+    const from90 = iso(new Date(today.getTime() - 90 * DAY));
+    const recent = txns.filter((t) => t.type === 'Expense' && t.date >= from90 && t.date <= iso(today)).map((t) => num(t.amount)).sort((a, b) => a - b);
+    if (recent.length >= 8) {
+      const median = recent[Math.floor(recent.length / 2)];
+      const big = txns.filter((t) => t.type === 'Expense' && monthKey(t.date) === mk && num(t.amount) > Math.max(median * 3, 2000)).sort((a, b) => num(b.amount) - num(a.amount))[0];
+      if (big) out.push({ key: 'unusual', tone: 'warn', weight: 2, title: 'Unusually large spend', value: num(big.amount), isMoney: true, body: `${big.description || 'An expense'} on ${toDate(big.date).getDate()} ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][toDate(big.date).getMonth()]}, about ${Math.round(num(big.amount) / median)}× your usual spend.` });
+    }
+    // emergency runway
+    const s = summary(state, asOf);
+    const tr = trend(txns, mk, 4).slice(0, 3).filter((m) => m.expense > 0);
+    const avg = tr.length ? tr.reduce((a, m) => a + m.expense, 0) / tr.length : 0;
+    if (avg > 0) {
+      const months = s.liquid / avg;
+      out.push({ key: 'runway', tone: months < 1 ? 'bad' : months < 3 ? 'warn' : 'good', weight: months < 1 ? 4 : months < 3 ? 2 : 1, title: 'Emergency cushion', value: months < 0 ? '0' : months.toFixed(1) + ' mo',
+        body: `Your bank, cash and wallets cover ${months < 0 ? 'no' : months.toFixed(1)} month${months.toFixed(1) === '1.0' ? '' : 's'} of spending. 3–6 months is a healthy target.` });
+    }
+    // subscriptions per year
+    const subs = (state.recurring || []).filter((r) => r.kind !== 'EMI' && recurringView(r, asOf).status === 'Active');
+    if (subs.length) {
+      const yearly = r2(subs.reduce((a, r) => a + num(r.amount) * (12 / (FREQ_MONTHS[r.frequency || 'Monthly'] || 1)), 0));
+      out.push({ key: 'subs', tone: 'info', weight: 1, title: `${subs.length} subscription${subs.length === 1 ? '' : 's'}`, value: yearly, isMoney: true, body: 'What your subscriptions cost in a year. Cancel the ones you don’t use.' });
+    }
+    // credit utilisation
+    if (s.credit.totalLimit) {
+      const u = s.credit.overallUtilisation;
+      out.push({ key: 'util', tone: u > 0.5 ? 'bad' : u > 0.3 ? 'warn' : 'good', weight: u > 0.5 ? 3 : u > 0.3 ? 2 : 0, title: 'Card limit used', value: Math.round(u * 100) + '%',
+        body: u > 0.3 ? 'Above 30% can pull your credit score down. Paying cards early helps.' : 'Under 30%, which is good for your credit score.' });
+    }
+    // savings rate
+    if (cur.income > 0) {
+      const rate = cur.saved / cur.income;
+      out.push({ key: 'save', tone: rate >= 0.2 ? 'good' : rate >= 0 ? 'warn' : 'bad', weight: rate < 0 ? 3 : 1, title: 'Saving rate this month', value: Math.round(rate * 100) + '%',
+        body: rate >= 0.2 ? 'At or above the 20% many planners suggest.' : rate >= 0 ? 'Below 20%. Small cuts in your top category add up.' : 'You’ve spent more than you earned this month.' });
+    }
+    // no-spend days
+    const spentDays = new Set(txns.filter((t) => t.type === 'Expense' && monthKey(t.date) === mk).map((t) => t.date));
+    const free = day - spentDays.size;
+    if (day >= 7) out.push({ key: 'nospend', tone: free >= day / 3 ? 'good' : 'info', weight: 0, title: 'No-spend days', value: String(free), body: `Days this month with no spending, out of ${day}.` });
+    // due soon
+    const up = upcoming(state, asOf, 7);
+    if (up.length) out.push({ key: 'due', tone: up.some((u) => u.overdue) ? 'bad' : 'warn', weight: up.some((u) => u.overdue) ? 5 : 2, title: `${up.length} payment${up.length === 1 ? '' : 's'} in 7 days`, value: r2(up.reduce((a, u) => a + (u.amount || 0), 0)), isMoney: true,
+      body: up.slice(0, 3).map((u) => u.name).join(', ') + (up.length > 3 ? '…' : '') });
+    // FD maturing soon
+    for (const inv of state.investments || []) {
+      if (!inv.maturity_date) continue;
+      const d = daysBetween(asOf, inv.maturity_date);
+      if (d >= 0 && d <= 60) out.push({ key: 'fd' + inv.id, tone: 'info', weight: 2, title: `${inv.name} matures in ${d} days`, value: fdMaturityValue(inv) || num(inv.invested), isMoney: true, body: 'Decide whether to renew it or move the money.' });
+    }
+    return out.sort((a, b) => b.weight - a.weight);
+  }
+
   // ---------- balance sheet ----------
   function summary(state, asOf) {
     const { accounts = [], transactions = [], investments = [], ledger = [], recurring = [], card_bills = [] } = state;
@@ -513,7 +628,7 @@
     return items.sort((a, b) => a.date.localeCompare(b.date));
   }
 
-  const Calc = { parseSplits, categoryParts, budgetViewRollover, groupOfCategory, rule503020, DEFAULT_GROUPS, payoffPlan, amortize, emiFor, cagr, xirr, portfolioXirr, allocation, fire,
+  const Calc = { netWorthHistory, insights, goalProgress, parseSplits, categoryParts, budgetViewRollover, groupOfCategory, rule503020, DEFAULT_GROUPS, payoffPlan, amortize, emiFor, cagr, xirr, portfolioXirr, allocation, fire,
     applyRules, parseDateLoose, parseBankMessage, parseBankMessages, matchAccountByLast4, parseOFX, TAX_SECTIONS, fyOf, taxSummary, dailySpend, cashFlow, convert,
     toDate, iso, monthKey, addMonths, monthsBetween, daysBetween, r2, num, accountBalances, creditView, investmentValue,
     fdMaturityValue, ledgerByPerson, billView, recurringView, monthFlows, trend, budgetView, topMerchants, spendByAccount, summary, upcoming, FREQ_MONTHS };

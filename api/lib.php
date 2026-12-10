@@ -25,7 +25,7 @@ $T = [
         'notes' => 's', 'tax_section' => 's'],
     'ledger' => ['date' => 'd', 'person' => 's', 'direction' => 's', 'amount' => 'n', 'returned' => 'n', 'due_date' => 'd', 'notes' => 's'],
     'budgets' => ['category' => 's', 'monthly_limit' => 'n', 'rollover' => 'b'],
-    'goals' => ['name' => 's', 'target' => 'n', 'saved' => 'n', 'target_date' => 'd', 'account_id' => 'a', 'notes' => 's'],
+    'goals' => ['name' => 's', 'target' => 'n', 'saved' => 'n', 'target_date' => 'd', 'account_id' => 'a', 'notes' => 's', 'investment_ids' => 's'],
     'rules' => ['match_text' => 's', 'category' => 's', 'tags' => 's', 'type' => 's', 'sort' => 'i'],
     'snapshots' => ['month' => 's', 'assets' => 'n', 'obligations' => 'n', 'net_worth' => 'n', 'liquid' => 'n', 'invested' => 'n'],
 ];
@@ -70,7 +70,7 @@ function ddl(PDO $db, string $sql): void {
 }
 
 // ---------- migrations: bring an older database up to date, once ----------
-const TU_SCHEMA_VERSION = 2;
+const TU_SCHEMA_VERSION = 3;
 function migrate(PDO $db): void {
     $E = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
     ddl($db, "CREATE TABLE IF NOT EXISTS meta (k VARCHAR(64) PRIMARY KEY, v VARCHAR(255) NOT NULL)$E");
@@ -105,6 +105,9 @@ function migrate(PDO $db): void {
               created_at DATETIME NOT NULL, INDEX (user_id))$E",
         ];
         foreach ($tables as $sql) ddl($db, $sql);
+    }
+    if ($v < 3) {
+        try { $db->exec('ALTER TABLE `goals` ADD COLUMN `investment_ids` VARCHAR(1000) NULL'); } catch (Throwable $e) { /* already there */ }
     }
     $db->prepare('DELETE FROM meta WHERE k = ?')->execute(['schema']);
     $db->prepare('INSERT INTO meta (k, v) VALUES (?, ?)')->execute(['schema', (string)TU_SCHEMA_VERSION]);
