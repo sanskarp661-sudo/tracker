@@ -1,0 +1,8 @@
+# Serve text files as UTF-8 (₹ signs and icons) and always fetch the newest page after a deploy.
+AddDefaultCharset UTF-8
+AddCharset UTF-8 .js .css .html .json .svg
+<IfModule mod_headers.c>
+  <FilesMatch "\.(html)$">
+    Header set Cache-Control "no-cache, must-revalidate"
+  </FilesMatch>
+</IfModule>
