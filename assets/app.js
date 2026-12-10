@@ -1,9 +1,10 @@
-/* Bahi — personal finance web app. Vanilla JS, no build step. */
+/* Kosha — personal finance web app. Vanilla JS, no build step. */
 (function () {
   const C = window.Calc;
   const CFG = window.APP_CONFIG || {};
   const store = window.Store.create(CFG);
-  const APP = CFG.APP_NAME || 'Bahi';
+  const APP = CFG.APP_NAME || 'Kosha';
+  const MARK = `<span class="brand-mark" aria-hidden="true">${APP.charAt(0)}</span>`;
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const esc = (v) => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -32,6 +33,27 @@
     setTimeout(() => t.remove(), err ? 5000 : 2600);
   }
   const fail = (e) => { console.error(e); toast(e && e.message ? e.message : 'Something went wrong. Try again.', true); };
+
+  // Banknote-style guilloche rosette, drawn once and reused.
+  let GUILLOCHE = null;
+  function guilloche() {
+    if (GUILLOCHE) return GUILLOCHE;
+    const cx = 300, cy = 300, paths = [];
+    const ring = (R, amp, lobes, phase, steps) => {
+      let d = '';
+      for (let i = 0; i <= steps; i++) {
+        const t = (i / steps) * Math.PI * 2;
+        const r = R + amp * Math.sin(lobes * t + phase) + amp * 0.35 * Math.sin((lobes * 3) * t - phase);
+        d += (i ? 'L' : 'M') + (cx + r * Math.cos(t)).toFixed(1) + ' ' + (cy + r * Math.sin(t)).toFixed(1);
+      }
+      return d + 'Z';
+    };
+    for (let k = 0; k < 18; k++) paths.push(`<path d="${ring(250, 26, 24, (k * Math.PI) / 9, 720)}" />`);
+    for (let k = 0; k < 14; k++) paths.push(`<path d="${ring(150, 18, 16, (k * Math.PI) / 7, 540)}" />`);
+    for (let k = 0; k < 10; k++) paths.push(`<path d="${ring(70, 12, 10, (k * Math.PI) / 5, 360)}" />`);
+    GUILLOCHE = `<svg class="guilloche" viewBox="0 0 600 600" aria-hidden="true" focusable="false"><g fill="none" stroke="#D8B26B" stroke-width=".6" stroke-opacity=".55">${paths.join('')}</g><circle cx="300" cy="300" r="290" fill="none" stroke="#D8B26B" stroke-opacity=".35" stroke-width=".8"/></svg>`;
+    return GUILLOCHE;
+  }
 
   // ---------- options ----------
   const ACCOUNT_TYPES = ['Bank', 'Credit', 'Cash', 'Wallet'];
@@ -257,7 +279,7 @@
     const name = (S.profile && S.profile.full_name) || (S.session.user && S.session.user.email) || '';
     $('#app').innerHTML = `<div class="shell">
       <aside class="side" aria-label="Main">
-        <div class="brand"><span class="brand-mark" aria-hidden="true"></span>${esc(APP)}</div>
+        <div class="brand">${MARK}${esc(APP)}</div>
         <nav class="nav">${NAV.map(([k, t]) => `<a href="#/${k}" class="${S.route === k ? 'on' : ''}" ${S.route === k ? 'aria-current="page"' : ''}>${t}${k === 'bills' && due ? `<span class="badge" title="Card bills due in 7 days">${due}</span>` : ''}</a>`).join('')}</nav>
         <div class="side-foot">${esc(name)}<br>${store.mode === 'demo' ? 'Demo mode, saved in this browser<br>' : ''}<button data-signout>Sign out</button></div>
       </aside>
@@ -318,10 +340,10 @@
     const budgets = C.budgetView(S.data.budgets || [], S.data.transactions, thisMonth()).filter((b) => b.monthly_limit > 0 || b.spent > 0).sort((a, b) => b.spent - a.spent).slice(0, 5);
 
     main(head(`${greeting()}, ${esc(firstName())}`, `Here is where your money stands on ${fdate(today())}.`, addTxBtn) + `
-      <section class="beam" aria-label="Balance sheet">
-        <div class="beam-top"><div><div class="fig-label">Net worth</div><div class="beam-net ${s.netWorth < 0 ? 'neg' : ''}">${money0(s.netWorth)}</div>
+      <section class="beam" aria-label="Balance sheet">${guilloche()}
+        <div class="beam-top"><div><div class="beam-eyebrow">Net worth</div><div class="beam-net ${s.netWorth < 0 ? 'neg' : ''}">${money0(s.netWorth)}</div>
           <div class="beam-sub">What you have minus what you owe</div></div>
-          <div class="beam-sub" style="text-align:right">Liquidity gap <b class="${s.liquidityGap < 0 ? 'neg' : 'pos'}">${money0(s.liquidityGap)}</b><br><span class="hint">Cash in hand minus everything owed now</span></div></div>
+          <div class="beam-side">Liquidity gap<b class="${s.liquidityGap < 0 ? 'neg' : 'pos'}">${money0(s.liquidityGap)}</b>Cash in hand minus everything owed now</div></div>
         <div class="beam-bar" role="img" aria-label="Assets ${money0(s.assets)} against obligations ${money0(s.obligations)}"><div class="have" style="width:${haveW}%"></div><div class="owe" style="width:${100 - haveW}%"></div></div>
         <div class="beam-legend"><span>You have <b class="pos">${money0(s.assets)}</b></span><span>You owe <b class="neg">${money0(s.obligations)}</b></span></div>
         <div class="figs">
@@ -573,10 +595,10 @@
   }
 
   // ---------- analysis ----------
-  const PALETTE = ['#16213B', '#1D7350', '#A8271F', '#D99A1E', '#3F6A9E', '#7A5C99', '#2E8C8C', '#B0662A', '#6B7A8F', '#9C3D54', '#5C8A3A', '#B89422'];
+  const PALETTE = ['#0F2A26', '#B8893A', '#2F7D5B', '#9E2B3A', '#4F7A8C', '#7B6A9E', '#C9A66B', '#5E8F6A', '#8A5A44', '#6E7F7A', '#A66B7A', '#3E5A50'];
   function chart(id, cfg) {
     if (!window.Chart) { const el = $('#' + id); if (el) el.parentElement.innerHTML = '<p class="muted">Charts need an internet connection to load.</p>'; return; }
-    Chart.defaults.font.family = "'IBM Plex Sans', system-ui, sans-serif"; Chart.defaults.color = '#4A5571'; Chart.defaults.borderColor = '#ECEFF3';
+    Chart.defaults.font.family = "'Manrope', system-ui, sans-serif"; Chart.defaults.color = '#4D5C58'; Chart.defaults.borderColor = '#EBEFEC';
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) Chart.defaults.animation = false;
     S.charts.push(new Chart($('#' + id), cfg));
   }
@@ -627,21 +649,21 @@
     $('[data-n]').addEventListener('change', (e) => { location.hash = '#/analytics?n=' + e.target.value; });
     const labels = tr.map((t) => fmonth(t.month));
     chart('ch-trend', { type: 'bar', data: { labels, datasets: [
-      { label: 'Income', data: tr.map((t) => t.income), backgroundColor: '#1D7350', borderRadius: 2, maxBarThickness: 26 },
-      { label: 'Spent', data: tr.map((t) => t.expense), backgroundColor: '#A8271F', borderRadius: 2, maxBarThickness: 26 },
-      { label: 'Saved', type: 'line', data: tr.map((t) => t.saved), borderColor: '#16213B', backgroundColor: '#16213B', pointRadius: 2, tension: 0.25 }] },
+      { label: 'Income', data: tr.map((t) => t.income), backgroundColor: '#2F7D5B', borderRadius: 4, maxBarThickness: 26 },
+      { label: 'Spent', data: tr.map((t) => t.expense), backgroundColor: '#B8893A', borderRadius: 4, maxBarThickness: 26 },
+      { label: 'Saved', type: 'line', data: tr.map((t) => t.saved), borderColor: '#0F2A26', backgroundColor: '#0F2A26', pointRadius: 2, tension: 0.25 }] },
       options: { maintainAspectRatio: false, plugins: { tooltip: tipMoney, legend: { position: 'bottom' } }, scales: { y: { ticks: { callback: rupeeTick } }, x: { grid: { display: false } } } } });
     if (cats.length) chart('ch-cat', { type: 'doughnut', data: { labels: cats.map((c) => c[0]), datasets: [{ data: cats.map((c) => c[1]), backgroundColor: cats.map((_, i) => PALETTE[i % PALETTE.length]), borderColor: '#fff', borderWidth: 2 }] },
       options: { maintainAspectRatio: false, cutout: '62%', plugins: { legend: { display: false }, tooltip: tipMoney } } });
     chart('ch-bs', { type: 'bar', data: { labels: ['You have', 'You owe'], datasets: [
-      { label: 'Bank, cash & wallets', data: [s.liquid, 0], backgroundColor: '#1D7350' }, { label: 'Investments', data: [s.invested, 0], backgroundColor: '#5C8A3A' },
-      { label: 'Owed to you', data: [s.receivable, 0], backgroundColor: '#9CC5AE' }, { label: 'Credit cards', data: [0, s.cardOutstanding], backgroundColor: '#A8271F' },
-      { label: 'Owed to people', data: [0, s.payable], backgroundColor: '#D98A84' }] },
+      { label: 'Bank, cash & wallets', data: [s.liquid, 0], backgroundColor: '#0F2A26' }, { label: 'Investments', data: [s.invested, 0], backgroundColor: '#2F7D5B' },
+      { label: 'Owed to you', data: [s.receivable, 0], backgroundColor: '#9CC5AE' }, { label: 'Credit cards', data: [0, s.cardOutstanding], backgroundColor: '#9E2B3A' },
+      { label: 'Owed to people', data: [0, s.payable], backgroundColor: '#D9A0A8' }] },
       options: { indexAxis: 'y', maintainAspectRatio: false, plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${money(c.parsed.x)}` } } }, scales: { x: { stacked: true, ticks: { callback: rupeeTick } }, y: { stacked: true, grid: { display: false } } } } });
     if (credit.length) {
       const seen = new Set(), g = [];
       credit.forEach((a) => { const c = s.credit.cards[a.id]; if (!c.limit) return; const k = c.shared ? c.group : a.id; if (seen.has(k)) return; seen.add(k); g.push({ name: c.shared ? c.group : a.name, u: c.utilisation }); });
-      chart('ch-util', { type: 'bar', data: { labels: g.map((x) => x.name), datasets: [{ label: 'Used', data: g.map((x) => C.r2(x.u * 100)), backgroundColor: g.map((x) => (x.u > 0.7 ? '#A8271F' : x.u > 0.3 ? '#D99A1E' : '#1D7350')), borderRadius: 2, maxBarThickness: 22 }] },
+      chart('ch-util', { type: 'bar', data: { labels: g.map((x) => x.name), datasets: [{ label: 'Used', data: g.map((x) => C.r2(x.u * 100)), backgroundColor: g.map((x) => (x.u > 0.7 ? '#9E2B3A' : x.u > 0.3 ? '#B8893A' : '#2F7D5B')), borderRadius: 2, maxBarThickness: 22 }] },
         options: { indexAxis: 'y', maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${c.parsed.x}% of limit used` } } }, scales: { x: { max: 100, ticks: { callback: (v) => v + '%' } }, y: { grid: { display: false } } } } });
     }
     const totals = {}; tr.forEach((t) => Object.entries(t.byCategory).forEach(([c, v]) => (totals[c] = (totals[c] || 0) + v)));
@@ -714,9 +736,9 @@
   // ---------- auth ----------
   function authLayout(form) {
     $('#app').innerHTML = `<div class="auth">
-      <div class="auth-art"><div class="brand"><span class="brand-mark" aria-hidden="true"></span>${esc(APP)}</div>
-        <div><h1>Every rupee, on one page.</h1><p>Bank accounts, credit cards, EMIs, investments and money lent to friends, added up into one honest balance sheet.</p></div>
-        <div class="auth-rules" aria-hidden="true"><div><span>You have</span><span class="pos">₹4,82,300</span></div><div><span>Cards and people you owe</span><span style="color:#F3A49E">₹96,140</span></div><div><span>Net worth</span><span>₹3,86,160</span></div></div></div>
+      <div class="auth-art">${guilloche()}<div class="brand">${MARK}${esc(APP)}</div>
+        <div><h1>Your wealth, kept with care.</h1><p>Bank accounts, credit cards, EMIs, investments and money lent to friends, brought together in one quiet, honest balance sheet.</p></div>
+        <div class="auth-rules" aria-hidden="true"><div><span>You have</span><span class="pos">₹4,82,300</span></div><div><span>Cards and people you owe</span><span class="owe">₹96,140</span></div><div><span>Net worth</span><span>₹3,86,160</span></div></div></div>
       <div class="auth-form"><div class="auth-card">${form}</div></div></div>`;
   }
   function renderAuth(mode) {

@@ -43,7 +43,7 @@
 
   // ---------- Browser (demo) ----------
   function LocalStore() {
-    const KEY = 'bahi-demo-v1';
+    const KEY = 'kosha-demo-v1';
     const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { return null; } };
     const write = (db) => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* storage full or blocked */ } };
     let mem = read();
