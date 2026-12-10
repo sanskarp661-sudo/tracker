@@ -1,4 +1,4 @@
-# Kosha: personal finance website
+# TallyUp: personal finance website
 
 Anyone can sign up and track their bank accounts, credit cards (including shared limits), card bills, EMIs and subscriptions, investments (FD value worked out daily), money lent and borrowed, and monthly budgets. An analysis page covers trends, categories, top merchants, card usage and net worth. Each user sees only their own data.
 

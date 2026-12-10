@@ -1,9 +1,9 @@
-/* Kosha — personal finance web app. Vanilla JS, no build step. */
+/* TallyUp — personal finance web app. Vanilla JS, no build step. */
 (function () {
   const C = window.Calc;
   const CFG = window.APP_CONFIG || {};
   const store = window.Store.create(CFG);
-  const APP = CFG.APP_NAME || 'Kosha';
+  const APP = CFG.APP_NAME || 'TallyUp';
   const MARK = `<span class="brand-mark" aria-hidden="true">${APP.charAt(0)}</span>`;
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
