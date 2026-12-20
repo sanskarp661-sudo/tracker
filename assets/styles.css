@@ -401,6 +401,9 @@ body.is-locked .shell, body.is-locked dialog, body.is-locked .fab { filter: blur
 .cc-label { font-size: 11.5px; color: var(--ink-3); font-weight: 700; margin-top: 2px; }
 .cc-amt { font-family: var(--display); font-weight: 700; font-size: 28px; letter-spacing: -0.02em; line-height: 1.1; }
 .cc-credit { font-size: 13px; color: var(--green); font-weight: 600; }
+.cc-split { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ink-3); }
+.cc-split b { color: var(--ink-2); }
+body.privacy .cc-split b { filter: blur(6px); }
 .cc-limit { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--ink-2); margin-top: 2px; }
 .cc-bill { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); margin-top: 6px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .08); }
 .cc-bill b { color: var(--ink); }

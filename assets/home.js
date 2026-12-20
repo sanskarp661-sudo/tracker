@@ -58,23 +58,29 @@
     const emis = (S.data.recurring || []).filter((r) => r.kind === 'EMI').map((r) => ({ r, v: C.recurringView(r, today()) })).filter((x) => !x.v.ended);
     if (!cards.length && !loans.length && !emis.length) return '';
     const tag = (st) => `<span class="tag ${st === 'Paid' ? 'green' : st === 'Overdue' ? 'red' : st === 'Due' || st === 'Minimum paid' ? 'amber' : ''}">${st}</span>`;
-    const tiles = cards.map((a) => {
-      const c = s.credit.cards[a.id] || {};
-      const owed = s.balances[a.id];
-      const bills = (S.data.card_bills || []).filter((b) => b.account_id === a.id).sort((x, y) => String(y.statement_month || y.due_date || '').localeCompare(String(x.statement_month || x.due_date || '')));
-      const bill = bills[0]; const bv = bill ? C.billView(bill, today()) : null;
-      const dueDate = bill && bv && bv.status !== 'Paid' && bill.due_date ? bill.due_date : nextDueFromDay(a.due_day);
-      const billLine = bill && bv && bv.status !== 'Add statement'
-        ? `<div class="cc-bill"><span>Bill <b class="num">${money0(bill.statement_amount)}</b>${bv.pending && bv.status !== 'Paid' ? ` · <b class="num">${money0(bv.pending)}</b> left` : ''}</span>${tag(bv.status)}</div>`
-        : `<div class="cc-bill"><span class="muted">No statement added yet</span></div>`;
-      return `<article class="cc" style="background:${skin(a.name)}" data-cc="${a.id}" tabindex="0" aria-label="${esc(a.name)} card">
-        <div class="cc-top"><span class="cc-name">${esc(a.name)}</span>${c.shared ? `<span class="cc-chipnote">Shared limit</span>` : ''}</div>
+    // one tile per limit: cards that share a limit are shown together
+    const groupsMap = new Map();
+    for (const a of cards) { const c = s.credit.cards[a.id] || {}; const k = c.shared ? 'g:' + c.group : 'a:' + a.id; if (!groupsMap.has(k)) groupsMap.set(k, { c, cards: [] }); groupsMap.get(k).cards.push(a); }
+    const latestBill = (a) => { const bills = (S.data.card_bills || []).filter((b) => b.account_id === a.id).sort((x, y) => String(y.statement_month || y.due_date || '').localeCompare(String(x.statement_month || x.due_date || ''))); const bill = bills[0]; return bill ? { bill, bv: C.billView(bill, today()) } : null; };
+    const tiles = [...groupsMap.values()].map(({ c, cards: list }) => {
+      const shared = list.length > 1 || c.shared;
+      const title = shared ? (c.group || list.map((a) => a.name).join(' + ')) : list[0].name;
+      const owed = list.reduce((x, a) => x + s.balances[a.id], 0);
+      const parts = list.map((a) => ({ a, owed: s.balances[a.id], lb: latestBill(a) }));
+      const dueDates = parts.map((p) => (p.lb && p.lb.bv.status !== 'Paid' && p.lb.bill.due_date ? p.lb.bill.due_date : nextDueFromDay(p.a.due_day))).filter(Boolean).sort();
+      const billBits = parts.filter((p) => p.lb && p.lb.bv.status !== 'Add statement');
+      const billLine = !billBits.length ? '<div class="cc-bill"><span class="muted">No statement added yet</span></div>'
+        : billBits.map((p) => `<div class="cc-bill"><span>${shared ? `${esc(p.a.name)}: ` : 'Bill '}<b class="num">${money0(p.lb.bill.statement_amount)}</b>${p.lb.bv.pending && p.lb.bv.status !== 'Paid' ? ` · <b class="num">${money0(p.lb.bv.pending)}</b> left` : ''}</span>${tag(p.lb.bv.status)}</div>`).join('');
+      const payable = billBits.filter((p) => p.lb.bv.pending > 0 && p.lb.bv.status !== 'Paid');
+      return `<article class="cc" style="background:${skin(title)}" data-cc="${list[0].id}" tabindex="0" aria-label="${esc(title)}">
+        <div class="cc-top"><span class="cc-name">${esc(title)}</span>${shared ? '<span class="cc-chipnote">Shared limit</span>' : ''}</div>
         <div class="cc-chip" aria-hidden="true"></div>
         <div class="cc-label">Outstanding</div><div class="cc-amt num ${owed > 0 ? '' : 'pos'}">${money0(Math.max(owed, 0))}${owed < 0 ? `<span class="cc-credit"> + ${money0(-owed)} credit</span>` : ''}</div>
+        ${shared ? `<div class="cc-split">${parts.map((p) => `<span>${esc(p.a.name)} <b class="num">${money0(Math.max(p.owed, 0))}</b></span>`).join('')}</div>` : ''}
         ${c.limit ? `<div class="cc-limit"><span>${money0(c.available)} free of ${money0(c.limit)}</span><span>${pct(c.utilisation)}</span></div>${meter(c.utilisation, 0.3, 0.7)}` : '<div class="cc-limit"><span class="muted">No limit set</span></div>'}
         ${billLine}
-        <div class="cc-foot"><span>${dueDate ? `Due ${fdate(dueDate)}` : 'Set a due day'}${a.last4 ? ` · •••• ${esc(a.last4)}` : ''}</span>
-          ${bill && bv && bv.pending > 0 && bv.status !== 'Paid' ? `<button class="btn small" data-paybill="${bill.id}">Pay</button>` : ''}</div></article>`;
+        <div class="cc-foot"><span>${dueDates.length ? `Due ${fdate(dueDates[0])}` : 'Set a due day'}${!shared && list[0].last4 ? ` · •••• ${esc(list[0].last4)}` : ''}</span>
+          ${payable.length ? `<button class="btn small" data-paybill="${payable[0].lb.bill.id}">Pay</button>` : ''}</div></article>`;
     }).join('');
     const loanRows = loans.map((a) => {
       const bal = s.balances[a.id], rate = C.num(a.interest_rate), emi = C.num(a.min_payment);
