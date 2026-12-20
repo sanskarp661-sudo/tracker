@@ -63,24 +63,35 @@
     for (const a of cards) { const c = s.credit.cards[a.id] || {}; const k = c.shared ? 'g:' + c.group : 'a:' + a.id; if (!groupsMap.has(k)) groupsMap.set(k, { c, cards: [] }); groupsMap.get(k).cards.push(a); }
     const latestBill = (a) => { const bills = (S.data.card_bills || []).filter((b) => b.account_id === a.id).sort((x, y) => String(y.statement_month || y.due_date || '').localeCompare(String(x.statement_month || x.due_date || ''))); const bill = bills[0]; return bill ? { bill, bv: C.billView(bill, today()) } : null; };
     const tiles = [...groupsMap.values()].map(({ c, cards: list }) => {
-      const shared = list.length > 1 || c.shared;
-      const title = shared ? (c.group || list.map((a) => a.name).join(' + ')) : list[0].name;
+      const shared = list.length > 1;
       const owed = list.reduce((x, a) => x + s.balances[a.id], 0);
       const parts = list.map((a) => ({ a, owed: s.balances[a.id], lb: latestBill(a) }));
       const dueDates = parts.map((p) => (p.lb && p.lb.bv.status !== 'Paid' && p.lb.bill.due_date ? p.lb.bill.due_date : nextDueFromDay(p.a.due_day))).filter(Boolean).sort();
-      const billBits = parts.filter((p) => p.lb && p.lb.bv.status !== 'Add statement');
-      const billLine = !billBits.length ? '<div class="cc-bill"><span class="muted">No statement added yet</span></div>'
-        : billBits.map((p) => `<div class="cc-bill"><span>${shared ? `${esc(p.a.name)}: ` : 'Bill '}<b class="num">${money0(p.lb.bill.statement_amount)}</b>${p.lb.bv.pending && p.lb.bv.status !== 'Paid' ? ` · <b class="num">${money0(p.lb.bv.pending)}</b> left` : ''}</span>${tag(p.lb.bv.status)}</div>`).join('');
-      const payable = billBits.filter((p) => p.lb.bv.pending > 0 && p.lb.bv.status !== 'Paid');
-      return `<article class="cc" style="background:${skin(title)}" data-cc="${list[0].id}" tabindex="0" aria-label="${esc(title)}">
-        <div class="cc-top"><span class="cc-name">${esc(title)}</span>${shared ? '<span class="cc-chipnote">Shared limit</span>' : ''}</div>
+      const payable = parts.filter((p) => p.lb && p.lb.bv.pending > 0 && !['Paid', 'Add statement'].includes(p.lb.bv.status));
+      const limitRow = c.limit ? `<div class="cc-limit"><span>${money0(c.available)} free of ${money0(c.limit)}${shared ? ' · shared' : ''}</span><span>${pct(c.utilisation)}</span></div>${meter(c.utilisation, 0.3, 0.7)}` : '<div class="cc-limit"><span class="muted">No limit set</span></div>';
+      const foot = `<div class="cc-foot"><span>${dueDates.length ? `Due ${fdate(dueDates[0])}` : 'Set a due day'}${!shared && list[0].last4 ? ` · •••• ${esc(list[0].last4)}` : ''}</span>
+          ${payable.length ? `<button class="btn small" data-paybill="${payable[0].lb.bill.id}">Pay</button>` : ''}</div>`;
+      if (shared) {
+        // stacked card faces: the one with more owed sits in front
+        const faces = parts.slice().sort((x, y) => y.owed - x.owed).slice(0, 3);
+        const face = (p, i) => `<div class="face face-${i}" style="background:${skin(p.a.name)}" data-cc="${p.a.id}">
+            <div class="face-top"><span class="cc-name">${esc(p.a.name)}</span>${p.lb && p.lb.bv.status !== 'Add statement' ? tag(p.lb.bv.status) : ''}</div>
+            ${i === 0 ? '<div class="cc-chip" aria-hidden="true"></div>' : ''}
+            <div class="face-amt num ${p.owed > 0 ? '' : 'pos'}">${money0(Math.max(p.owed, 0))}</div></div>`;
+        return `<article class="cc cc-shared" tabindex="0" aria-label="${esc(list.map((a) => a.name).join(' and '))}, shared limit">
+          <div class="stack stack-${faces.length}">${faces.map(face).reverse().join('')}</div>
+          <div class="shared-sum"><span class="cc-label">Owed together</span><span class="cc-amt-sm num">${money0(Math.max(owed, 0))}</span></div>
+          ${limitRow}${foot}</article>`;
+      }
+      const a = list[0], p = parts[0];
+      const billLine = p.lb && p.lb.bv.status !== 'Add statement'
+        ? `<div class="cc-bill"><span>Bill <b class="num">${money0(p.lb.bill.statement_amount)}</b>${p.lb.bv.pending && p.lb.bv.status !== 'Paid' ? ` · <b class="num">${money0(p.lb.bv.pending)}</b> left` : ''}</span>${tag(p.lb.bv.status)}</div>`
+        : '<div class="cc-bill"><span class="muted">No statement added yet</span></div>';
+      return `<article class="cc" style="background:${skin(a.name)}" data-cc="${a.id}" tabindex="0" aria-label="${esc(a.name)} card">
+        <div class="cc-top"><span class="cc-name">${esc(a.name)}</span></div>
         <div class="cc-chip" aria-hidden="true"></div>
         <div class="cc-label">Outstanding</div><div class="cc-amt num ${owed > 0 ? '' : 'pos'}">${money0(Math.max(owed, 0))}${owed < 0 ? `<span class="cc-credit"> + ${money0(-owed)} credit</span>` : ''}</div>
-        ${shared ? `<div class="cc-split">${parts.map((p) => `<span>${esc(p.a.name)} <b class="num">${money0(Math.max(p.owed, 0))}</b></span>`).join('')}</div>` : ''}
-        ${c.limit ? `<div class="cc-limit"><span>${money0(c.available)} free of ${money0(c.limit)}</span><span>${pct(c.utilisation)}</span></div>${meter(c.utilisation, 0.3, 0.7)}` : '<div class="cc-limit"><span class="muted">No limit set</span></div>'}
-        ${billLine}
-        <div class="cc-foot"><span>${dueDates.length ? `Due ${fdate(dueDates[0])}` : 'Set a due day'}${!shared && list[0].last4 ? ` · •••• ${esc(list[0].last4)}` : ''}</span>
-          ${payable.length ? `<button class="btn small" data-paybill="${payable[0].lb.bill.id}">Pay</button>` : ''}</div></article>`;
+        ${limitRow}${billLine}${foot}</article>`;
     }).join('');
     const loanRows = loans.map((a) => {
       const bal = s.balances[a.id], rate = C.num(a.interest_rate), emi = C.num(a.min_payment);
@@ -173,7 +184,7 @@
 
     countUp($('[data-count]'), s.netWorth, money0);
     $$('[data-paybill]').forEach((btn) => btn.addEventListener('click', (e) => { e.stopPropagation(); T.payBill(btn.dataset.paybill); }));
-    $$('[data-cc]').forEach((el) => el.addEventListener('click', (e) => { if (e.target.closest('button')) return; location.hash = '#/transactions?account=' + el.dataset.cc; }));
+    $$('[data-cc]').forEach((el) => el.addEventListener('click', (e) => { if (e.target.closest('button')) return; e.stopPropagation(); location.hash = '#/transactions?account=' + el.dataset.cc; }));
     $$('[data-qa]').forEach((b) => b.addEventListener('click', () => T.quickAdd(b.dataset.qa)));
     // spending pace: cumulative spend by day, this month vs last month
     const now = new Date(), y = now.getFullYear(), m = now.getMonth();
