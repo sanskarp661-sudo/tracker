@@ -441,13 +441,23 @@ body.privacy .face-amt, body.privacy .cc-amt-sm { filter: blur(8px); }
 .cc-top .cc-name, .face-top .cc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .face-top { min-width: 0; }
 
-/* card designs uploaded by the owner */
+/* card designs uploaded by the owner: shown as the real card, numbers underneath */
 .cc { background: var(--surface); }
 .cc-art { position: absolute; inset: 0; z-index: 0; border-radius: inherit; }
 .cc > *:not(.cc-art) { position: relative; z-index: 1; }
+.cc.has-img { border: 1px solid var(--rule); }
+.cc.has-img .cc-art { position: relative; inset: auto; order: -1; aspect-ratio: 1.586; border-radius: 14px; margin-bottom: 8px; box-shadow: 0 14px 30px -16px rgba(0,0,0,.9), 0 0 0 1px rgba(255,255,255,.08); }
 .cc.has-img .cc-chip { display: none; }
-.cc.has-img .cc-name, .cc.has-img .cc-amt, .face.has-img .cc-name, .face.has-img .face-amt { text-shadow: 0 1px 3px rgba(0,0,0,.8); }
-.cc.has-img .cc-label, .cc.has-img .cc-limit, .cc.has-img .cc-foot, .cc.has-img .cc-bill { color: rgba(255,255,255,.85); text-shadow: 0 1px 2px rgba(0,0,0,.8); }
-.cc.has-img .cc-bill { border-top-color: rgba(255,255,255,.18); }
-.face.has-img .cc-chip { display: none; }
+.pics { position: relative; aspect-ratio: 1.43; margin-bottom: 4px; }
+.pic { position: absolute; width: 86%; aspect-ratio: 1.586; border-radius: 13px; box-shadow: 0 14px 30px -14px rgba(0,0,0,.95), 0 0 0 1px rgba(255,255,255,.1); cursor: pointer; transition: transform .2s; padding: 12px 14px; }
+.pic:hover { transform: translateY(-3px); }
+.pic-0 { left: 0; bottom: 0; z-index: 3; }
+.pic-1 { right: 0; top: 0; z-index: 2; }
+.pic-2 { right: 7%; top: -6px; z-index: 1; filter: brightness(.7); }
+.pic.plain .cc-name { font-weight: 600; }
+.pic-list { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 2px; }
+.pic-row { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+.pic-row .cc-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.pic-row .num { font-weight: 700; }
+body.privacy .pic-row .num { filter: blur(8px); }
 .file-preview { display: block; width: 100%; max-width: 320px; aspect-ratio: 1.586; object-fit: cover; border-radius: 12px; border: 1px solid var(--rule); margin: 4px 0 8px; }

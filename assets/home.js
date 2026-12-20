@@ -56,7 +56,7 @@
     'Pink': 'linear-gradient(135deg,#A63A72 0%,#70264D 55%,#3D142A 100%)', 'White pearl': 'linear-gradient(135deg,#E9E6DF 0%,#C9C5BC 55%,#A29E95 100%)' };
   T.CARD_COLORS = CARD_COLORS;
   // a card design the owner uploaded sits under a dark fade so the text stays readable
-  const cardBg = (a) => (a.card_image && store.fileUrl ? `linear-gradient(180deg, rgba(0,0,0,.05) 0%, rgba(0,0,0,.25) 45%, rgba(0,0,0,.78) 100%), url('${store.fileUrl(a.card_image)}') center / cover no-repeat` : skin(a.name, a.card_color));
+  const cardBg = (a) => (a.card_image && store.fileUrl ? `url('${store.fileUrl(a.card_image)}') center / cover no-repeat` : skin(a.name, a.card_color));
   const lightBg = (a) => !a.card_image && isLight(a.card_color);
   const skin = (name, color) => { if (color && CARD_COLORS[color]) return CARD_COLORS[color]; let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return CARD_SKINS[h % CARD_SKINS.length]; };
   const isLight = (color) => color === 'White pearl' || color === 'Silver';
@@ -96,6 +96,15 @@
             <div class="face-top"><span class="cc-name">${esc(p.a.name)}</span>${i === 0 ? cardMeta(p.a, true) : ''}</div>
             ${i === 0 ? `<div class="face-mid"><div class="cc-chip" aria-hidden="true"></div>${p.lb && p.lb.bv.status !== 'Add statement' ? tag(p.lb.bv.status) : ''}</div>` : ''}
             <div class="face-amt num ${p.owed > 0 ? '' : 'pos'}">${money0(Math.max(p.owed, 0))}</div></div>`;
+        if (faces.some((p) => p.a.card_image)) {
+          // real card pictures fanned out, with each card's amount listed under them
+          const pic = (p, i) => `<div class="pic pic-${i}${p.a.card_image ? '' : ' plain'}" style="background:${cardBg(p.a)}" data-cc="${p.a.id}" title="${esc(p.a.name)}">${p.a.card_image ? '' : `<span class="cc-name">${esc(p.a.name)}</span>`}</div>`;
+          return `<article class="cc cc-shared" tabindex="0" aria-label="${esc(list.map((a) => a.name).join(' and '))}, shared limit">
+          <div class="pics pics-${faces.length}">${faces.map(pic).reverse().join('')}</div>
+          <div class="pic-list">${faces.map((p) => `<div class="pic-row" data-cc="${p.a.id}"><span class="cc-name">${esc(p.a.name)}</span>${p.lb && p.lb.bv.status !== 'Add statement' ? tag(p.lb.bv.status) : ''}<span class="num ${p.owed > 0 ? '' : 'pos'}">${money0(Math.max(p.owed, 0))}</span></div>`).join('')}</div>
+          <div class="shared-sum"><span class="cc-label">Owed together</span><span class="cc-amt-sm num">${money0(Math.max(owed, 0))}</span></div>
+          ${limitRow}${foot}</article>`;
+        }
         return `<article class="cc cc-shared" tabindex="0" aria-label="${esc(list.map((a) => a.name).join(' and '))}, shared limit">
           <div class="stack stack-${faces.length}">${faces.map(face).reverse().join('')}</div>
           <div class="shared-sum"><span class="cc-label">Owed together</span><span class="cc-amt-sm num">${money0(Math.max(owed, 0))}</span></div>
@@ -106,7 +115,7 @@
         ? `<div class="cc-bill"><span>Bill <b class="num">${money0(p.lb.bill.statement_amount)}</b>${p.lb.bv.pending && p.lb.bv.status !== 'Paid' ? ` · <b class="num">${money0(p.lb.bv.pending)}</b> left` : ''}</span>${tag(p.lb.bv.status)}</div>`
         : '<div class="cc-bill"><span class="muted">No statement added yet</span></div>';
       return `<article class="cc${lightBg(a) ? ' light' : ''}${a.card_image ? ' has-img' : ''}" data-cc="${a.id}" tabindex="0" aria-label="${esc(a.name)} card">
-        ${a.card_image ? `<div class="cc-art" style="background:${cardBg(a)}"></div>` : `<div class="cc-art" style="background:${skin(a.name, a.card_color)}"></div>`}
+        <div class="cc-art" style="background:${cardBg(a)}"></div>
         <div class="cc-top"><span class="cc-name">${esc(a.name)}</span>${cardMeta(a)}</div>
         <div class="cc-chip" aria-hidden="true"></div>
         <div class="cc-label">Outstanding</div><div class="cc-amt num ${owed > 0 ? '' : 'pos'}">${money0(Math.max(owed, 0))}${owed < 0 ? `<span class="cc-credit"> + ${money0(-owed)} credit</span>` : ''}</div>
