@@ -4,7 +4,7 @@
   const CFG = window.APP_CONFIG || {};
   const store = window.Store.create(CFG);
   const APP = CFG.APP_NAME || 'Tally Up';
-  const MARK = `<img class="logo" src="assets/img/logo-dark.png?v=202612210123" alt="${APP}" width="154" height="40">`;
+  const MARK = `<img class="logo" src="assets/img/logo-dark.png?v=202612210125" alt="${APP}" width="154" height="40">`;
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const esc = (v) => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -96,6 +96,8 @@
         { k: 'network', l: 'Card network', t: 'select', opts: () => [['', 'Guess from the name'], ...['Visa', 'Mastercard', 'RuPay', 'Amex', 'Diners', 'Other'].map((x) => [x, x])], show: (v) => v.type === 'Credit' },
         { k: 'card_image', l: 'Card design (image)', t: 'file', image: true, wide: true, show: (v) => v.type === 'Credit',
           hint: () => 'Optional. Replaces the Tally Up design with your own picture (PNG or JPG, landscape). Use the design only, not a photo showing your card number. Only you can see it.' },
+        { k: 'bank_logo', l: 'Bank logo (image)', t: 'file', image: true, wide: true, show: (v) => v.type === 'Credit',
+          hint: () => 'Optional. Shown in the top corner of the card instead of the bank’s name. A PNG with a transparent background looks best. Only you can see it.' },
         { k: 'card_color', l: 'Card colour', t: 'select', opts: () => [['', 'Automatic'], ...Object.keys(window.TU && window.TU.CARD_COLORS || {}).map((x) => [x, x])], show: (v) => v.type === 'Credit', hint: () => 'Automatic picks a colour that suits the bank.' },
         { k: 'card_style', l: 'Card pattern', t: 'select', opts: () => [['', 'Automatic'], ...(window.TU && window.TU.CARD_STYLES || []).map((x) => [x, x])], show: (v) => v.type === 'Credit' },
         { k: 'last4', l: 'Last 4 digits', t: 'text', ph: '1234', show: (v) => v.type !== 'Cash', hint: () => 'Of the card or account number. Used to match pasted bank SMS to this account.' },
@@ -312,7 +314,7 @@
         const file = fileIn.files[0]; if (!file) return;
         const k = fileIn.dataset.fileIn;
         const st = $('[data-file-state]', dlg); st.textContent = 'Uploading…';
-        try { $$('[data-k]', dlg).forEach(read); readSplits(); const r = await store.upload(file); v[k] = r.id; draw(); toast(k === 'card_image' ? 'Card design added' : 'Receipt attached'); } catch (e) { st.textContent = ''; ctx.error(e.message); }
+        try { $$('[data-k]', dlg).forEach(read); readSplits(); const r = await store.upload(file); v[k] = r.id; draw(); toast(k === 'card_image' ? 'Card design added' : k === 'bank_logo' ? 'Bank logo added' : 'Receipt attached'); } catch (e) { st.textContent = ''; ctx.error(e.message); }
       }));
       $$('[data-file-del]', dlg).forEach((fileDel) => fileDel.addEventListener('click', () => { $$('[data-k]', dlg).forEach(read); readSplits(); v[fileDel.dataset.fileDel] = null; draw(); }));
       $$('[data-close]', dlg).forEach((b) => b.addEventListener('click', () => dlg.close()));

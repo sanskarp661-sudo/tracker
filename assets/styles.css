@@ -472,8 +472,8 @@ body.privacy .pic-row .num { filter: blur(8px); }
 .tface::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(115deg, rgba(255,255,255,.13) 0%, rgba(255,255,255,0) 38%), radial-gradient(120% 90% at 100% 100%, rgba(0,0,0,.35), transparent 60%); }
 .tf-pat { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -2; }
 .tf-top { display: flex; justify-content: space-between; align-items: center; gap: 2cqw; }
-.tf-brand { display: inline-flex; align-items: center; gap: 2cqw; font-family: var(--display); font-weight: 700; font-size: 5cqw; letter-spacing: -.01em; color: var(--brass-2); }
-.tf-brand img { width: 6.4cqw; height: 6.4cqw; object-fit: contain; }
+.tf-brand { font-family: var(--display); font-weight: 700; font-size: 5.2cqw; letter-spacing: .02em; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.3); }
+.tf-logo { height: 10cqw; max-width: 50cqw; object-fit: contain; object-position: left center; }
 .tf-kind { font-size: 3.6cqw; font-weight: 600; opacity: .75; }
 .tf-mid { display: flex; align-items: center; gap: 3.5cqw; align-self: center; }
 .tf-chip { width: 12cqw; height: 9cqw; border-radius: 1.8cqw; background: linear-gradient(135deg, #F2CD80, #B98A3A 55%, #E3B55B);
@@ -489,5 +489,8 @@ body.privacy .pic-row .num { filter: blur(8px); }
 .tf-mastercard { font-weight: 600; font-size: 4.6cqw; letter-spacing: -.01em; }
 .tf-rupay { font-style: italic; }
 .tface.light { color: #17171A; }
-.tface.light .tf-brand { color: #5A441A; }
+.tface.light .tf-brand, .tface.left-light .tf-brand { color: #17171A; text-shadow: none; }
 .tface.light .tf-name { text-shadow: none; }
+.tface.left-light { color: #17171A; }
+.tface.left-light .tf-name { text-shadow: none; }
+.tface.left-light .tf-kind, .tface.left-light .tf-net { color: #fff; }

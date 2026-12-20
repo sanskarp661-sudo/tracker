@@ -53,12 +53,15 @@
     'Teal': 'linear-gradient(135deg,#136B6B 0%,#0C4646 55%,#062727 100%)', 'Emerald': 'linear-gradient(135deg,#17694B 0%,#0E4532 55%,#07261C 100%)',
     'Burgundy': 'linear-gradient(135deg,#6B1A2B 0%,#46101C 55%,#26080F 100%)', 'Red': 'linear-gradient(135deg,#B3242E 0%,#7A161E 55%,#430B10 100%)',
     'Orange': 'linear-gradient(135deg,#C2561A 0%,#843910 55%,#481E08 100%)', 'Purple': 'linear-gradient(135deg,#4B2A7A 0%,#311B52 55%,#1B0E2E 100%)',
-    'Pink': 'linear-gradient(135deg,#A63A72 0%,#70264D 55%,#3D142A 100%)', 'White pearl': 'linear-gradient(135deg,#E9E6DF 0%,#C9C5BC 55%,#A29E95 100%)' };
+    'Pink': 'linear-gradient(135deg,#A63A72 0%,#70264D 55%,#3D142A 100%)', 'White pearl': 'linear-gradient(135deg,#E9E6DF 0%,#C9C5BC 55%,#A29E95 100%)',
+    'Midnight': 'linear-gradient(135deg,#1C1D24 0%,#0E0F14 60%,#050507 100%)', 'Midnight pink': 'linear-gradient(120deg,#16121A 0%,#2A1020 45%,#C2185B 100%)',
+    'Midnight neon': 'linear-gradient(120deg,#0B0E1C 0%,#122A6E 40%,#6A1E8C 70%,#C21F4A 100%)', 'Aurora': 'linear-gradient(160deg,#1E4FD8 0%,#4A2FB8 45%,#8E3FA8 75%,#D46A9E 100%)',
+    'Silver fade': 'linear-gradient(90deg,#C9CDD2 0%,#8E9399 30%,#2A2B2F 62%,#0A0A0C 100%)', 'Black diagonal': 'linear-gradient(135deg,#3A3B40 0%,#2A2B30 49.5%,#141417 50.5%,#0B0B0D 100%)' };
   T.CARD_COLORS = CARD_COLORS;
   // a card design the owner uploaded sits under a dark fade so the text stays readable
   // Tally Up card face: an original design in the site's style, made for every card
-  const GUESS_COLOR = [[/my ?zone/i, 'Pink'], [/flipkart/i, 'Navy'], [/shoprite/i, 'Emerald'], [/coral/i, 'Orange'], [/amazon/i, 'Teal'], [/travel ?one/i, 'Matte black'],
-    [/anytime/i, 'Metal grey'], [/wow|idfc/i, 'Silver'], [/rbl/i, 'Purple'], [/axis/i, 'Burgundy'], [/hsbc/i, 'Matte black'], [/icici/i, 'Orange'], [/hdfc/i, 'Navy'],
+  const GUESS_COLOR = [[/my ?zone/i, 'Midnight pink'], [/flipkart/i, 'Midnight neon'], [/coral/i, 'Orange'], [/amazon/i, 'Teal'], [/travel ?one/i, 'Black diagonal'],
+    [/anytime/i, 'Red'], [/wow|idfc/i, 'Silver fade'], [/rbl/i, 'Aurora'], [/axis/i, 'Burgundy'], [/hsbc/i, 'Matte black'], [/icici/i, 'Orange'], [/hdfc/i, 'Navy'],
     [/sbi/i, 'Sky blue'], [/kotak/i, 'Red'], [/yes ?bank/i, 'Royal blue'], [/onecard/i, 'Metal grey'], [/au /i, 'Orange']];
   const CARD_STYLES = ['Rosette', 'Waves', 'Split', 'Arcs'];
   T.CARD_STYLES = CARD_STYLES;
@@ -83,11 +86,15 @@
     }
     return (PATTERNS[st] = `<svg class="tf-pat" viewBox="0 0 320 202" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g fill="none" stroke="#E3B55B" stroke-width=".6">${g}</g></svg>`);
   };
+  const BANKS = [[/axis/i, 'AXIS BANK'], [/hsbc/i, 'HSBC'], [/rbl/i, 'RBL BANK'], [/idfc/i, 'IDFC FIRST'], [/amazon/i, 'Amazon Pay'], [/icici/i, 'ICICI Bank'], [/hdfc/i, 'HDFC BANK'],
+    [/sbi/i, 'SBI Card'], [/kotak/i, 'Kotak'], [/yes ?bank/i, 'YES BANK'], [/indusind/i, 'IndusInd Bank'], [/au /i, 'AU Bank'], [/onecard/i, 'OneCard'], [/flipkart/i, 'Flipkart'],
+    [/slice/i, 'slice'], [/simpl/i, 'Simpl'], [/lazypay/i, 'LazyPay'], [/bob|baroda/i, 'Bank of Baroda'], [/amex|american express/i, 'American Express']];
+  const bankName = (a) => (BANKS.find(([re]) => re.test(a.name)) || [])[1] || String(a.name).split(/\s+/)[0];
   const shortName = (n) => String(n).replace(/\s+(cc|credit card)$/i, '');
   const faceHTML = (a) => {
     const col = faceColor(a), light = isLight(col), kind = guessKind(a), net = guessNetwork(a), plastic = kind === 'Credit card';
-    return `<div class="tface${light ? ' light' : ''}" style="background:${CARD_COLORS[col]}">${pattern(faceStyle(a))}
-      <div class="tf-top"><span class="tf-brand"><img src="assets/img/logo-mark.png?v=1" alt="">Tally Up</span><span class="tf-kind">${esc(kind)}</span></div>
+    return `<div class="tface${light ? ' light' : ''}${LEFT_LIGHT.includes(col) ? ' left-light' : ''}" style="background:${CARD_COLORS[col]}">${pattern(faceStyle(a))}
+      <div class="tf-top">${a.bank_logo && store.fileUrl ? `<img class="tf-logo" src="${esc(store.fileUrl(a.bank_logo))}" alt="${esc(bankName(a))}">` : `<span class="tf-brand">${esc(bankName(a))}</span>`}<span class="tf-kind">${esc(kind)}</span></div>
       ${plastic ? '<div class="tf-mid"><span class="tf-chip" aria-hidden="true"></span><svg class="tf-tap" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7a7 7 0 0 1 0 10M12 5a10 10 0 0 1 0 14M16 3a13 13 0 0 1 0 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></div>' : '<div class="tf-mid"></div>'}
       <div class="tf-name">${esc(shortName(a.name))}</div>
       <div class="tf-bot"><span class="tf-num">${a.last4 ? `•••• ${esc(a.last4)}` : '•••• ••••'}</span>${net ? `<span class="tf-net tf-${net.toLowerCase()}">${esc(net === 'Mastercard' ? 'mastercard' : net === 'Visa' ? 'VISA' : net)}</span>` : ''}</div></div>`;
@@ -98,6 +105,7 @@
   const lightBg = (a) => !a.card_image && isLight(a.card_color);
   const skin = (name, color) => { if (color && CARD_COLORS[color]) return CARD_COLORS[color]; let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return CARD_SKINS[h % CARD_SKINS.length]; };
   const isLight = (color) => color === 'White pearl' || color === 'Silver';
+  const LEFT_LIGHT = ['Silver fade'];
   const guessNetwork = (a) => a.network || (/rupay/i.test(a.name) ? 'RuPay' : /flipkart/i.test(a.name) ? 'Visa' : /my ?zone|travel ?one|wow/i.test(a.name) ? 'Mastercard' : /visa/i.test(a.name) ? 'Visa' : /master/i.test(a.name) ? 'Mastercard' : /amex|american express/i.test(a.name) ? 'Amex' : /diners/i.test(a.name) ? 'Diners' : '');
   const guessKind = (a) => a.card_kind || (/pay ?later|postpaid|simpl|lazypay/i.test(a.name) ? 'Pay later' : /anytime|credit line|flexi/i.test(a.name) ? 'Credit line' : 'Credit card');
   const cardMeta = (a, compact) => { const n = guessNetwork(a), k = guessKind(a); return `<span class="cc-meta">${compact && n ? '' : esc(k)}${n ? `<span class="cc-net">${esc(n)}</span>` : ''}</span>`; };

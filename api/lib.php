@@ -14,7 +14,7 @@ const TU_HOSTS = ['localhost', 'srv1498.hstgr.io', '127.0.0.1'];
 // s text, n number, i whole number, b yes/no, d date, a account id (must be the user's), j JSON list
 $T = [
     'accounts' => ['name' => 's', 'type' => 's', 'opening_balance' => 'n', 'credit_limit' => 'n', 'statement_day' => 'i', 'due_day' => 'i', 'limit_group' => 's',
-        'archived' => 'b', 'sort' => 'i', 'interest_rate' => 'n', 'min_payment' => 'n', 'last4' => 's', 'network' => 's', 'card_kind' => 's', 'card_color' => 's', 'card_image' => 's', 'card_style' => 's'],
+        'archived' => 'b', 'sort' => 'i', 'interest_rate' => 'n', 'min_payment' => 'n', 'last4' => 's', 'network' => 's', 'card_kind' => 's', 'card_color' => 's', 'card_image' => 's', 'card_style' => 's', 'bank_logo' => 's'],
     'categories' => ['name' => 's', 'kind' => 's', 'sort' => 'i', 'grp' => 's'],
     'transactions' => ['date' => 'd', 'description' => 's', 'type' => 's', 'category' => 's', 'from_account_id' => 'a', 'to_account_id' => 'a', 'amount' => 'n', 'notes' => 's',
         'tags' => 's', 'splits' => 'j', 'currency' => 's', 'original_amount' => 'n', 'fx_rate' => 'n', 'tax_section' => 's', 'attachment_id' => 's', 'recurring_id' => 's'],
@@ -70,7 +70,7 @@ function ddl(PDO $db, string $sql): void {
 }
 
 // ---------- migrations: bring an older database up to date, once ----------
-const TU_SCHEMA_VERSION = 6;
+const TU_SCHEMA_VERSION = 7;
 function migrate(PDO $db): void {
     $E = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
     ddl($db, "CREATE TABLE IF NOT EXISTS meta (k VARCHAR(64) PRIMARY KEY, v VARCHAR(255) NOT NULL)$E");
@@ -112,6 +112,9 @@ function migrate(PDO $db): void {
     if ($v < 4) {
         foreach (['network' => 'VARCHAR(20) NULL', 'card_kind' => 'VARCHAR(20) NULL', 'card_color' => 'VARCHAR(20) NULL'] as $c => $def)
             try { $db->exec("ALTER TABLE `accounts` ADD COLUMN `$c` $def"); } catch (Throwable $e) { /* already there */ }
+    }
+    if ($v < 7) {
+        try { $db->exec('ALTER TABLE `accounts` ADD COLUMN `bank_logo` CHAR(36) NULL'); } catch (Throwable $e) { /* already there */ }
     }
     if ($v < 6) {
         try { $db->exec('ALTER TABLE `accounts` ADD COLUMN `card_style` VARCHAR(20) NULL'); } catch (Throwable $e) { /* already there */ }
