@@ -4,7 +4,7 @@
   const CFG = window.APP_CONFIG || {};
   const store = window.Store.create(CFG);
   const APP = CFG.APP_NAME || 'Tally Up';
-  const MARK = `<img class="logo" src="assets/img/logo-dark.png?v=202612210107" alt="${APP}" width="154" height="40">`;
+  const MARK = `<img class="logo" src="assets/img/logo-dark.png?v=202612210110" alt="${APP}" width="154" height="40">`;
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const esc = (v) => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -94,6 +94,8 @@
         { k: 'due_day', l: 'Payment due day', t: 'number', min: 1, max: 31, show: (v) => v.type === 'Credit' },
         { k: 'card_kind', l: 'Kind', t: 'select', opts: () => [['', 'Guess from the name'], ['Credit card', 'Credit card'], ['Pay later', 'Pay later'], ['Credit line', 'Credit line']], show: (v) => v.type === 'Credit' },
         { k: 'network', l: 'Card network', t: 'select', opts: () => [['', 'Guess from the name'], ...['Visa', 'Mastercard', 'RuPay', 'Amex', 'Diners', 'Other'].map((x) => [x, x])], show: (v) => v.type === 'Credit' },
+        { k: 'card_image', l: 'Card design (image)', t: 'file', image: true, wide: true, show: (v) => v.type === 'Credit',
+          hint: () => 'Upload a picture of your card’s design (PNG or JPG, landscape works best). Use the design only, not a photo showing your card number. Only you can see it.' },
         { k: 'card_color', l: 'Card colour', t: 'select', opts: () => [['', 'Automatic'], ...Object.keys(window.TU && window.TU.CARD_COLORS || {}).map((x) => [x, x])], show: (v) => v.type === 'Credit', hint: () => 'Pick the colour closest to your real card.' },
         { k: 'last4', l: 'Last 4 digits', t: 'text', ph: '1234', show: (v) => v.type !== 'Cash', hint: () => 'Of the card or account number. Used to match pasted bank SMS to this account.' },
         { k: 'archived', l: 'Hide this account (closed)', t: 'check', wide: true },
@@ -269,9 +271,9 @@
             <div class="row"><button type="button" class="btn ghost small" data-split-add>${sp.length ? 'Add another part' : 'Split this amount'}</button>${sp.length ? `<span class="hint">${v.amount && used < v.amount ? money(v.amount - used) + ' left goes to ' + esc(v.category || 'the main category') : used > (v.amount || 0) ? '<span class="neg">Parts add up to more than the amount</span>' : 'Fully split'}</span>` : '<span class="hint">For one bill that covers several categories, like groceries and household items.</span>'}</div></div>`;
         }
         if (f.t === 'file') {
-          const has = cur && store.fileUrl;
-          return `<div class="f wide"><span class="f-label">${lab}</span><div class="row">${has ? `<a href="${esc(store.fileUrl(cur))}" target="_blank" rel="noopener" class="btn ghost small">View receipt</a><button type="button" class="link" data-file-del>Remove</button>` : ''}
-            ${store.upload ? `<label class="btn ghost small" style="cursor:pointer">${has ? 'Replace' : 'Attach photo or PDF'}<input type="file" accept="image/*,application/pdf" data-file-in hidden></label><span class="hint" data-file-state></span>` : '<span class="hint">Receipts can be attached on the live site.</span>'}</div></div>`;
+          const has = cur && store.fileUrl, img = f.image;
+          return `<div class="f wide"><span class="f-label">${lab}</span>${img && has ? `<img class="file-preview" src="${esc(store.fileUrl(cur))}" alt="">` : ''}<div class="row">${has && !img ? `<a href="${esc(store.fileUrl(cur))}" target="_blank" rel="noopener" class="btn ghost small">View receipt</a>` : ''}${has ? `<button type="button" class="link" data-file-del="${f.k}">Remove</button>` : ''}
+            ${store.upload ? `<label class="btn ghost small" style="cursor:pointer">${has ? 'Replace' : img ? 'Upload image' : 'Attach photo or PDF'}<input type="file" accept="${img ? 'image/png,image/jpeg,image/webp' : 'image/*,application/pdf'}" data-file-in="${f.k}" hidden></label><span class="hint" data-file-state></span>` : '<span class="hint">Files can be added on the live site.</span>'}</div>${hint}</div>`;
         }
         const type = f.t === 'number' ? 'number" step="any" inputmode="decimal' : f.t;
         const shown = f.t === 'month' && cur ? String(cur).slice(0, 7) : cur;
@@ -305,13 +307,13 @@
         if (v.splits.length === 1) v.splits.unshift({ category: v.category || catOpts('expense')[0][0], amount: C.r2(C.num(v.amount) - v.splits[0].amount) });
         draw();
       });
-      const fileIn = $('[data-file-in]', dlg);
-      if (fileIn) fileIn.addEventListener('change', async () => {
+      $$('[data-file-in]', dlg).forEach((fileIn) => fileIn.addEventListener('change', async () => {
         const file = fileIn.files[0]; if (!file) return;
+        const k = fileIn.dataset.fileIn;
         const st = $('[data-file-state]', dlg); st.textContent = 'Uploading…';
-        try { $$('[data-k]', dlg).forEach(read); readSplits(); const r = await store.upload(file); v.attachment_id = r.id; draw(); toast('Receipt attached'); } catch (e) { st.textContent = ''; ctx.error(e.message); }
-      });
-      const fileDel = $('[data-file-del]', dlg); if (fileDel) fileDel.addEventListener('click', () => { $$('[data-k]', dlg).forEach(read); readSplits(); v.attachment_id = null; draw(); });
+        try { $$('[data-k]', dlg).forEach(read); readSplits(); const r = await store.upload(file); v[k] = r.id; draw(); toast(k === 'card_image' ? 'Card design added' : 'Receipt attached'); } catch (e) { st.textContent = ''; ctx.error(e.message); }
+      }));
+      $$('[data-file-del]', dlg).forEach((fileDel) => fileDel.addEventListener('click', () => { $$('[data-k]', dlg).forEach(read); readSplits(); v[fileDel.dataset.fileDel] = null; draw(); }));
       $$('[data-close]', dlg).forEach((b) => b.addEventListener('click', () => dlg.close()));
       const del = $('[data-del]', dlg);
       if (del) del.addEventListener('click', async () => {

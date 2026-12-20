@@ -55,6 +55,9 @@
     'Orange': 'linear-gradient(135deg,#C2561A 0%,#843910 55%,#481E08 100%)', 'Purple': 'linear-gradient(135deg,#4B2A7A 0%,#311B52 55%,#1B0E2E 100%)',
     'Pink': 'linear-gradient(135deg,#A63A72 0%,#70264D 55%,#3D142A 100%)', 'White pearl': 'linear-gradient(135deg,#E9E6DF 0%,#C9C5BC 55%,#A29E95 100%)' };
   T.CARD_COLORS = CARD_COLORS;
+  // a card design the owner uploaded sits under a dark fade so the text stays readable
+  const cardBg = (a) => (a.card_image && store.fileUrl ? `linear-gradient(180deg, rgba(0,0,0,.05) 0%, rgba(0,0,0,.25) 45%, rgba(0,0,0,.78) 100%), url('${store.fileUrl(a.card_image)}') center / cover no-repeat` : skin(a.name, a.card_color));
+  const lightBg = (a) => !a.card_image && isLight(a.card_color);
   const skin = (name, color) => { if (color && CARD_COLORS[color]) return CARD_COLORS[color]; let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return CARD_SKINS[h % CARD_SKINS.length]; };
   const isLight = (color) => color === 'White pearl' || color === 'Silver';
   const guessNetwork = (a) => a.network || (/rupay/i.test(a.name) ? 'RuPay' : /visa/i.test(a.name) ? 'Visa' : /master/i.test(a.name) ? 'Mastercard' : /amex|american express/i.test(a.name) ? 'Amex' : /diners/i.test(a.name) ? 'Diners' : '');
@@ -89,7 +92,7 @@
       if (shared) {
         // stacked card faces: the one with more owed sits in front
         const faces = parts.slice().sort((x, y) => y.owed - x.owed).slice(0, 3);
-        const face = (p, i) => `<div class="face face-${i}${isLight(p.a.card_color) ? ' light' : ''}" style="background:${skin(p.a.name, p.a.card_color)}" data-cc="${p.a.id}">
+        const face = (p, i) => `<div class="face face-${i}${lightBg(p.a) ? ' light' : ''}${p.a.card_image ? ' has-img' : ''}" style="background:${cardBg(p.a)}" data-cc="${p.a.id}">
             <div class="face-top"><span class="cc-name">${esc(p.a.name)}</span>${i === 0 ? cardMeta(p.a, true) : ''}</div>
             ${i === 0 ? `<div class="face-mid"><div class="cc-chip" aria-hidden="true"></div>${p.lb && p.lb.bv.status !== 'Add statement' ? tag(p.lb.bv.status) : ''}</div>` : ''}
             <div class="face-amt num ${p.owed > 0 ? '' : 'pos'}">${money0(Math.max(p.owed, 0))}</div></div>`;
@@ -102,7 +105,8 @@
       const billLine = p.lb && p.lb.bv.status !== 'Add statement'
         ? `<div class="cc-bill"><span>Bill <b class="num">${money0(p.lb.bill.statement_amount)}</b>${p.lb.bv.pending && p.lb.bv.status !== 'Paid' ? ` · <b class="num">${money0(p.lb.bv.pending)}</b> left` : ''}</span>${tag(p.lb.bv.status)}</div>`
         : '<div class="cc-bill"><span class="muted">No statement added yet</span></div>';
-      return `<article class="cc${isLight(a.card_color) ? ' light' : ''}" style="background:${skin(a.name, a.card_color)}" data-cc="${a.id}" tabindex="0" aria-label="${esc(a.name)} card">
+      return `<article class="cc${lightBg(a) ? ' light' : ''}${a.card_image ? ' has-img' : ''}" data-cc="${a.id}" tabindex="0" aria-label="${esc(a.name)} card">
+        ${a.card_image ? `<div class="cc-art" style="background:${cardBg(a)}"></div>` : `<div class="cc-art" style="background:${skin(a.name, a.card_color)}"></div>`}
         <div class="cc-top"><span class="cc-name">${esc(a.name)}</span>${cardMeta(a)}</div>
         <div class="cc-chip" aria-hidden="true"></div>
         <div class="cc-label">Outstanding</div><div class="cc-amt num ${owed > 0 ? '' : 'pos'}">${money0(Math.max(owed, 0))}${owed < 0 ? `<span class="cc-credit"> + ${money0(-owed)} credit</span>` : ''}</div>

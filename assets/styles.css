@@ -440,3 +440,14 @@ body.privacy .face-amt, body.privacy .cc-amt-sm { filter: blur(8px); }
 .cc.light .cc-amt, .cc.light .cc-name, .face.light .face-amt, .face.light .cc-name { color: #141417; }
 .cc-top .cc-name, .face-top .cc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .face-top { min-width: 0; }
+
+/* card designs uploaded by the owner */
+.cc { background: var(--surface); }
+.cc-art { position: absolute; inset: 0; z-index: 0; border-radius: inherit; }
+.cc > *:not(.cc-art) { position: relative; z-index: 1; }
+.cc.has-img .cc-chip { display: none; }
+.cc.has-img .cc-name, .cc.has-img .cc-amt, .face.has-img .cc-name, .face.has-img .face-amt { text-shadow: 0 1px 3px rgba(0,0,0,.8); }
+.cc.has-img .cc-label, .cc.has-img .cc-limit, .cc.has-img .cc-foot, .cc.has-img .cc-bill { color: rgba(255,255,255,.85); text-shadow: 0 1px 2px rgba(0,0,0,.8); }
+.cc.has-img .cc-bill { border-top-color: rgba(255,255,255,.18); }
+.face.has-img .cc-chip { display: none; }
+.file-preview { display: block; width: 100%; max-width: 320px; aspect-ratio: 1.586; object-fit: cover; border-radius: 12px; border: 1px solid var(--rule); margin: 4px 0 8px; }
