@@ -221,7 +221,13 @@
       const cats = catsFor(st.type);
       const showCats = cats.slice(0, 9);
       if (st.category && !showCats.includes(st.category)) showCats.push(st.category);
-      const accChips = (field, label) => `<div class="qa-label">${label}</div><div class="chips">${acctsFor(field).slice(0, 8).map((id) => `<button type="button" class="chip ${st[field] === id ? 'on' : ''}" data-acc="${field}:${id}">${esc(acctName(id))}</button>`).join('')}</div>`;
+      const accChips = (field, label) => {
+        const all = acctsFor(field), shown = all.slice(0, 7);
+        if (st[field] && !shown.includes(st[field])) shown.push(st[field]);
+        const rest = all.filter((id) => !shown.includes(id));
+        return `<div class="qa-label">${label}</div><div class="chips">${shown.map((id) => `<button type="button" class="chip ${st[field] === id ? 'on' : ''}" data-acc="${field}:${id}">${esc(acctName(id))}</button>`).join('')}
+          ${rest.length ? `<select data-moreacc="${field}" aria-label="More accounts" style="padding:7px 10px;border-radius:12px"><option value="">More…</option>${rest.map((id) => `<option value="${esc(id)}">${esc(acctName(id))}</option>`).join('')}</select>` : ''}</div>`;
+      };
       const yest = C.iso(new Date(Date.now() - 86400000));
       d.className = 'qa-sheet';
       d.innerHTML = `<form method="dialog" novalidate><div class="modal-head"><h2>Quick add</h2><button type="button" class="x" aria-label="Close" data-close>×</button></div>
@@ -259,6 +265,7 @@
       $$('[data-cat]', d).forEach((b) => b.addEventListener('click', () => { st.category = st.category === b.dataset.cat ? null : b.dataset.cat; draw(); }));
       const mc = $('[data-morecat]', d); if (mc) mc.addEventListener('change', () => { st.category = mc.value || null; draw(); });
       $$('[data-acc]', d).forEach((b) => b.addEventListener('click', () => { const [f, id] = b.dataset.acc.split(':'); st[f] = st[f] === id ? null : id; draw(); }));
+      $$('[data-moreacc]', d).forEach((sel) => sel.addEventListener('change', () => { if (sel.value) { st[sel.dataset.moreacc] = sel.value; draw(); } }));
       $$('[data-date]', d).forEach((b) => b.addEventListener('click', () => { st.date = b.dataset.date; draw(); }));
       $('[data-date-in]', d).addEventListener('change', (e) => { st.date = e.target.value || today(); draw(); });
       $$('[data-close]', d).forEach((b) => b.addEventListener('click', () => d.close()));
@@ -282,6 +289,8 @@
       if (st.type === 'Transfer' && st.from === st.to) return err('Choose two different accounts.');
       if (!r.description) r.description = st.type === 'Transfer' ? `${acctName(st.from)} → ${acctName(st.to)}` : r.category || st.type;
       try {
+        const bad = C.overdrafts(S.data.accounts, S.data.transactions, [r], []);
+        if (bad.length) return err(T.overdraftMsg(bad[0]));
         await store.insert('transactions', r);
         toast(`Saved ${money(r.amount)}${r.category && st.type !== 'Transfer' ? ' · ' + r.category : ''}`);
         S.data = await store.loadAll();

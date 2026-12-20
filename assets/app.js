@@ -4,7 +4,7 @@
   const CFG = window.APP_CONFIG || {};
   const store = window.Store.create(CFG);
   const APP = CFG.APP_NAME || 'Tally Up';
-  const MARK = `<img class="logo" src="assets/img/logo-dark.png?v=202612210044" alt="${APP}" width="154" height="40">`;
+  const MARK = `<img class="logo" src="assets/img/logo-dark.png?v=202612210054" alt="${APP}" width="154" height="40">`;
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const esc = (v) => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -230,6 +230,7 @@
     },
   };
   const val = (x, v) => (typeof x === 'function' ? x(v) : x);
+  const overdraftMsg = (o) => `${o.name} has only ${money(Math.max(0, o.balance))}, so this would take it below zero. A bank account, cash or wallet can't go negative. Check the amount or choose another account.`;
   const base = () => (S.profile && S.profile.currency) || 'INR';
 
   // ---------- modal form ----------
@@ -327,6 +328,10 @@
         spec.fields.forEach((f) => { out[f.k] = f.show && !f.show(v) ? (f.t === 'check' ? false : null) : v[f.k]; });
         if (spec.clean) spec.clean(out);
         if (opts.beforeSave) opts.beforeSave(out);
+        if (table === 'transactions') {
+          const bad = C.overdrafts(S.data.accounts, S.data.transactions, [out], isNew ? [] : [row.id]);
+          if (bad.length) { $('.err-line', dlg).textContent = overdraftMsg(bad[0]); return; }
+        }
         const btn = $('button[type=submit]', dlg); btn.disabled = true;
         try {
           if (isNew) await store.insert(table, out); else await store.update(table, row.id, out);
@@ -636,7 +641,7 @@
           return `<tr class="clickable" data-edit="accounts:${a.id}"><td><b>${esc(a.name)}</b>${a.archived ? ' <span class="tag">Hidden</span>' : ''}${c && c.shared ? `<span class="sub">Shares limit: ${esc(c.group)}</span>` : ''}</td>
           ${credit ? `<td class="amt ${s.balances[a.id] > 0 ? 'neg' : ''}">${money(s.balances[a.id])}</td><td class="amt">${c && c.limit ? money0(c.limit) : '—'}</td><td class="amt">${c && c.available !== null ? money(c.available) : '—'}</td>
             <td style="min-width:110px">${c && c.limit ? `${pct(c.utilisation)}${meter(c.utilisation, 0.3, 0.7)}` : '—'}</td><td>${a.statement_day ? `Statement ${a.statement_day}, due ${a.due_day || '—'}` : '<span class="muted">—</span>'}</td>`
-            : `<td class="amt ${s.balances[a.id] < 0 ? 'neg' : ''}">${money(s.balances[a.id])}</td>`}
+            : `<td class="amt ${s.balances[a.id] < 0 ? 'neg' : ''}">${money(s.balances[a.id])}${s.balances[a.id] < -0.004 ? '<span class="sub neg">Can’t be below zero. An entry is probably on the wrong account.</span>' : ''}</td>`}
           <td style="text-align:right"><a href="#/transactions?account=${a.id}" class="muted">${txCount[a.id] || 0} entries</a></td></tr>`; }).join('')}
         </tbody></table></div></section>`;
     };
@@ -1013,7 +1018,7 @@
   window.TU = Object.assign(window.TU || {}, {
     S, C, store, CFG, APP, $, $$, esc, money, money0, pct, fdate, fmonth, signed, acctName, live, acctOpts, catOpts, allTags, base, today, thisMonth,
     toast, fail, reload, render, openForm, FORMS, head, main, empty, meter, chart, PALETTE, rupeeTick, tipMoney, download, csvCell, parseCSV, addTxBtn, bookRole,
-    MARK, payBill, TX_TYPES, MONTHS, budgetLine, destroyCharts, authLayout, vDashboard, greeting, firstName, guilloche, setFormValue: null,
+    MARK, payBill, overdraftMsg, TX_TYPES, MONTHS, budgetLine, destroyCharts, authLayout, vDashboard, greeting, firstName, guilloche, setFormValue: null,
   });
   function renderSetup(reconnect) {
     authLayout(`<h2>${reconnect ? 'Reconnect the database' : 'Finish setting up'}</h2><p class="muted" style="margin:0">${reconnect ? 'The database password was changed in hPanel, so the site can’t open the database. Enter the current password of the <b>u250373472_tallyup</b> database. Your data is safe.' : 'This is a one-time step for the site owner. Enter the password of the <b>u250373472_tallyup</b> database. You can see or change it in hPanel → Databases.'}</p>

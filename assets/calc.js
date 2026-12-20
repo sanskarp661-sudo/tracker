@@ -470,6 +470,23 @@
   function convert(amount, rate) { return r2(num(amount) * (num(rate) || 1)); }
 
 
+
+  // ---------- bank, cash and wallet balances can never go below zero ----------
+  const NO_OVERDRAFT = ['Bank', 'Cash', 'Wallet'];
+  // Returns the accounts that would end up below zero if `rows` were saved (replacing `replaceIds`), or [] if fine.
+  function overdrafts(accounts, txns, rows, replaceIds) {
+    const skip = new Set(replaceIds || []);
+    const after = accountBalances(accounts, (txns || []).filter((t) => !skip.has(t.id)).concat(rows || []));
+    const before = accountBalances(accounts, txns || []);
+    const touched = new Set((rows || []).flatMap((r) => [r.from_account_id, r.to_account_id]).filter(Boolean));
+    return (accounts || []).filter((a) => NO_OVERDRAFT.includes(a.type) && touched.has(a.id) && after[a.id] < -0.004 && after[a.id] < before[a.id] - 0.004)
+      .map((a) => ({ id: a.id, name: a.name, balance: r2(before[a.id]), after: r2(after[a.id]) }));
+  }
+  function negativeLiquid(accounts, txns) {
+    const b = accountBalances(accounts, txns || []);
+    return (accounts || []).filter((a) => NO_OVERDRAFT.includes(a.type) && !a.archived && b[a.id] < -0.004).map((a) => ({ id: a.id, name: a.name, balance: r2(b[a.id]) }));
+  }
+
   // ---------- net worth history, rebuilt from transactions ----------
   function netWorthHistory(state, asOf, months) {
     const out = [];
@@ -628,7 +645,7 @@
     return items.sort((a, b) => a.date.localeCompare(b.date));
   }
 
-  const Calc = { netWorthHistory, insights, goalProgress, parseSplits, categoryParts, budgetViewRollover, groupOfCategory, rule503020, DEFAULT_GROUPS, payoffPlan, amortize, emiFor, cagr, xirr, portfolioXirr, allocation, fire,
+  const Calc = { overdrafts, negativeLiquid, NO_OVERDRAFT, netWorthHistory, insights, goalProgress, parseSplits, categoryParts, budgetViewRollover, groupOfCategory, rule503020, DEFAULT_GROUPS, payoffPlan, amortize, emiFor, cagr, xirr, portfolioXirr, allocation, fire,
     applyRules, parseDateLoose, parseBankMessage, parseBankMessages, matchAccountByLast4, parseOFX, TAX_SECTIONS, fyOf, taxSummary, dailySpend, cashFlow, convert,
     toDate, iso, monthKey, addMonths, monthsBetween, daysBetween, r2, num, accountBalances, creditView, investmentValue,
     fdMaturityValue, ledgerByPerson, billView, recurringView, monthFlows, trend, budgetView, topMerchants, spendByAccount, summary, upcoming, FREQ_MONTHS };

@@ -27,6 +27,8 @@
   // =====================================================================
   function attention() {
     const items = [];
+    for (const n of C.negativeLiquid(S.data.accounts, S.data.transactions))
+      items.push({ level: 'red', text: `${esc(n.name)} shows ${money(n.balance)}`, sub: 'A bank account can’t be below zero. An entry is probably on the wrong account.', href: '#/transactions?account=' + n.id });
     const s = C.summary(S.data, today());
     for (const b of C.budgetViewRollover(S.data.budgets || [], S.data.transactions, thisMonth()))
       if (num(b.monthly_limit) > 0 && b.used >= 0.75) items.push({ level: b.used >= 1 ? 'red' : b.used >= 0.9 ? 'amber' : '', text: `${esc(b.category)} budget is at ${pct(b.used)}`, sub: `${money(b.spent)} of ${money0(b.available)}`, href: '#/budget' });
@@ -147,6 +149,8 @@
           return { date: r.date, description: r.description, type: r.type, category: ['Transfer', 'Card Bill Payment'].includes(r.type) ? 'Transfer / Payment' : r.category, amount: r.amount, notes: r.notes || null, tags: r.tags || null,
             from_account_id: inbound ? null : r.account_id || null, to_account_id: inbound ? r.account_id || null : r.to_account_id || null };
         });
+        const bad = C.overdrafts(S.data.accounts, S.data.transactions, out, []);
+        if (bad.length) return errLine(`${bad[0].name} would end at ${money(bad[0].after)}. A bank account, cash or wallet can't go below zero. Untick some rows, add the missing income, or pick another account.`);
         const btn = $('[data-do-import]', d); btn.disabled = true; btn.textContent = 'Importing…';
         try {
           const n = store.bulkInsert ? await store.bulkInsert('transactions', out) : (await Promise.all(out.map((r) => store.insert('transactions', r)))).length;
@@ -470,6 +474,7 @@
         if (!total || !people.length) return errLine('Enter the total and at least one name.');
         const desc = g('desc') || 'Split bill', date = g('date') || today(), acct = g('acct');
         try {
+          if (acct) { const bad = C.overdrafts(S.data.accounts, S.data.transactions, [{ from_account_id: acct, type: 'Expense', amount: total, date }], []); if (bad.length) return errLine(T.overdraftMsg(bad[0])); }
           for (const p of people) await store.insert('ledger', { person: p, direction: 'Lent', amount: share, returned: 0, date, notes: desc });
           if (acct) {
             await store.insert('transactions', { date, type: 'Expense', description: desc, category: g('cat'), from_account_id: acct, amount: C.r2(total - share * people.length), notes: 'Your share of a split bill' });
