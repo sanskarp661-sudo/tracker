@@ -154,7 +154,7 @@
         : '<div class="cc-bill"><span class="muted">No statement added yet</span></div>';
       return `<article class="cc has-img" data-cc="${a.id}" tabindex="0" aria-label="${esc(a.name)} card">
         ${cardArt(a, 'cc-art')}
-        <div class="cc-top"><span class="cc-name">${esc(a.name)}</span>${cardMeta(a)}</div>
+        <div class="cc-top"><span class="cc-name">${esc(a.name)}</span></div>
         <div class="cc-label">Outstanding</div><div class="cc-amt num ${owed > 0 ? '' : 'pos'}">${money0(Math.max(owed, 0))}${owed < 0 ? `<span class="cc-credit"> + ${money0(-owed)} credit</span>` : ''}</div>
         ${limitRow}${billLine}${foot}</article>`;
     }).join('');
