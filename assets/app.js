@@ -4,7 +4,7 @@
   const CFG = window.APP_CONFIG || {};
   const store = window.Store.create(CFG);
   const APP = CFG.APP_NAME || 'Tally Up';
-  const MARK = `<img class="logo" src="assets/img/logo-dark.png?v=202612210116" alt="${APP}" width="154" height="40">`;
+  const MARK = `<img class="logo" src="assets/img/logo-dark.png?v=202612210119" alt="${APP}" width="154" height="40">`;
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const esc = (v) => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -95,8 +95,9 @@
         { k: 'card_kind', l: 'Kind', t: 'select', opts: () => [['', 'Guess from the name'], ['Credit card', 'Credit card'], ['Pay later', 'Pay later'], ['Credit line', 'Credit line']], show: (v) => v.type === 'Credit' },
         { k: 'network', l: 'Card network', t: 'select', opts: () => [['', 'Guess from the name'], ...['Visa', 'Mastercard', 'RuPay', 'Amex', 'Diners', 'Other'].map((x) => [x, x])], show: (v) => v.type === 'Credit' },
         { k: 'card_image', l: 'Card design (image)', t: 'file', image: true, wide: true, show: (v) => v.type === 'Credit',
-          hint: () => 'Upload a picture of your card’s design (PNG or JPG, landscape works best). Use the design only, not a photo showing your card number. Only you can see it.' },
-        { k: 'card_color', l: 'Card colour', t: 'select', opts: () => [['', 'Automatic'], ...Object.keys(window.TU && window.TU.CARD_COLORS || {}).map((x) => [x, x])], show: (v) => v.type === 'Credit', hint: () => 'Pick the colour closest to your real card.' },
+          hint: () => 'Optional. Replaces the Tally Up design with your own picture (PNG or JPG, landscape). Use the design only, not a photo showing your card number. Only you can see it.' },
+        { k: 'card_color', l: 'Card colour', t: 'select', opts: () => [['', 'Automatic'], ...Object.keys(window.TU && window.TU.CARD_COLORS || {}).map((x) => [x, x])], show: (v) => v.type === 'Credit', hint: () => 'Automatic picks a colour that suits the bank.' },
+        { k: 'card_style', l: 'Card pattern', t: 'select', opts: () => [['', 'Automatic'], ...(window.TU && window.TU.CARD_STYLES || []).map((x) => [x, x])], show: (v) => v.type === 'Credit' },
         { k: 'last4', l: 'Last 4 digits', t: 'text', ph: '1234', show: (v) => v.type !== 'Cash', hint: () => 'Of the card or account number. Used to match pasted bank SMS to this account.' },
         { k: 'archived', l: 'Hide this account (closed)', t: 'check', wide: true },
       ],

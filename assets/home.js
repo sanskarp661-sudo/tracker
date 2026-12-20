@@ -56,11 +56,49 @@
     'Pink': 'linear-gradient(135deg,#A63A72 0%,#70264D 55%,#3D142A 100%)', 'White pearl': 'linear-gradient(135deg,#E9E6DF 0%,#C9C5BC 55%,#A29E95 100%)' };
   T.CARD_COLORS = CARD_COLORS;
   // a card design the owner uploaded sits under a dark fade so the text stays readable
+  // Tally Up card face: an original design in the site's style, made for every card
+  const GUESS_COLOR = [[/my ?zone/i, 'Pink'], [/flipkart/i, 'Navy'], [/shoprite/i, 'Emerald'], [/coral/i, 'Orange'], [/amazon/i, 'Teal'], [/travel ?one/i, 'Matte black'],
+    [/anytime/i, 'Metal grey'], [/wow|idfc/i, 'Silver'], [/rbl/i, 'Purple'], [/axis/i, 'Burgundy'], [/hsbc/i, 'Matte black'], [/icici/i, 'Orange'], [/hdfc/i, 'Navy'],
+    [/sbi/i, 'Sky blue'], [/kotak/i, 'Red'], [/yes ?bank/i, 'Royal blue'], [/onecard/i, 'Metal grey'], [/au /i, 'Orange']];
+  const CARD_STYLES = ['Rosette', 'Waves', 'Split', 'Arcs'];
+  T.CARD_STYLES = CARD_STYLES;
+  const hashOf = (t) => { let h = 0; for (const ch of String(t)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
+  const faceColor = (a) => a.card_color || (GUESS_COLOR.find(([re]) => re.test(a.name)) || [])[1] || Object.keys(CARD_COLORS)[hashOf(a.name) % 15];
+  const faceStyle = (a) => (CARD_STYLES.includes(a.card_style) ? a.card_style : CARD_STYLES[hashOf(a.name + a.id) % CARD_STYLES.length]);
+  const PATTERNS = {};
+  const pattern = (st) => {
+    if (PATTERNS[st]) return PATTERNS[st];
+    let g = '';
+    if (st === 'Rosette') {
+      for (let i = 0; i < 36; i++) { const t = (i / 36) * Math.PI * 2; g += `<circle cx="${(246 + 20 * Math.cos(t)).toFixed(1)}" cy="${(64 + 20 * Math.sin(t)).toFixed(1)}" r="66"/>`; }
+      g = `<g stroke-opacity=".32">${g}</g><circle cx="246" cy="64" r="94" stroke-opacity=".5"/>`;
+    } else if (st === 'Waves') {
+      for (let i = 0; i < 16; i++) { let d = ''; for (let x = -10; x <= 330; x += 10) d += `${x === -10 ? 'M' : 'L'}${x},${(70 + i * 7 + 16 * Math.sin(x / 46 + i * 0.22)).toFixed(1)}`; g += `<path d="${d}"/>`; }
+      g = `<g stroke-opacity=".3">${g}</g>`;
+    } else if (st === 'Split') {
+      g = `<path d="M178 0H320V202H96Z" fill="#000" fill-opacity=".32" stroke="none"/><path d="M178 0L96 202" stroke-opacity=".7"/><path d="M190 0L108 202" stroke-opacity=".25"/>`;
+    } else {
+      for (let r = 40; r < 400; r += 11) g += `<circle cx="-10" cy="212" r="${r}"/>`;
+      g = `<g stroke-opacity=".22">${g}</g>`;
+    }
+    return (PATTERNS[st] = `<svg class="tf-pat" viewBox="0 0 320 202" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g fill="none" stroke="#E3B55B" stroke-width=".6">${g}</g></svg>`);
+  };
+  const shortName = (n) => String(n).replace(/\s+(cc|credit card)$/i, '');
+  const faceHTML = (a) => {
+    const col = faceColor(a), light = isLight(col), kind = guessKind(a), net = guessNetwork(a), plastic = kind === 'Credit card';
+    return `<div class="tface${light ? ' light' : ''}" style="background:${CARD_COLORS[col]}">${pattern(faceStyle(a))}
+      <div class="tf-top"><span class="tf-brand"><img src="assets/img/logo-mark.png?v=1" alt="">Tally Up</span><span class="tf-kind">${esc(kind)}</span></div>
+      ${plastic ? '<div class="tf-mid"><span class="tf-chip" aria-hidden="true"></span><svg class="tf-tap" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7a7 7 0 0 1 0 10M12 5a10 10 0 0 1 0 14M16 3a13 13 0 0 1 0 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></div>' : '<div class="tf-mid"></div>'}
+      <div class="tf-name">${esc(shortName(a.name))}</div>
+      <div class="tf-bot"><span class="tf-num">${a.last4 ? `•••• ${esc(a.last4)}` : '•••• ••••'}</span>${net ? `<span class="tf-net tf-${net.toLowerCase()}">${esc(net === 'Mastercard' ? 'mastercard' : net === 'Visa' ? 'VISA' : net)}</span>` : ''}</div></div>`;
+  };
+  const cardArt = (a, cls) => (a.card_image && store.fileUrl ? `<div class="${cls} cc-img" style="background:url('${store.fileUrl(a.card_image)}') center / cover no-repeat"></div>` : `<div class="${cls}">${faceHTML(a)}</div>`);
+  T.cardFace = faceHTML;
   const cardBg = (a) => (a.card_image && store.fileUrl ? `url('${store.fileUrl(a.card_image)}') center / cover no-repeat` : skin(a.name, a.card_color));
   const lightBg = (a) => !a.card_image && isLight(a.card_color);
   const skin = (name, color) => { if (color && CARD_COLORS[color]) return CARD_COLORS[color]; let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return CARD_SKINS[h % CARD_SKINS.length]; };
   const isLight = (color) => color === 'White pearl' || color === 'Silver';
-  const guessNetwork = (a) => a.network || (/rupay/i.test(a.name) ? 'RuPay' : /visa/i.test(a.name) ? 'Visa' : /master/i.test(a.name) ? 'Mastercard' : /amex|american express/i.test(a.name) ? 'Amex' : /diners/i.test(a.name) ? 'Diners' : '');
+  const guessNetwork = (a) => a.network || (/rupay/i.test(a.name) ? 'RuPay' : /flipkart/i.test(a.name) ? 'Visa' : /my ?zone|travel ?one|wow/i.test(a.name) ? 'Mastercard' : /visa/i.test(a.name) ? 'Visa' : /master/i.test(a.name) ? 'Mastercard' : /amex|american express/i.test(a.name) ? 'Amex' : /diners/i.test(a.name) ? 'Diners' : '');
   const guessKind = (a) => a.card_kind || (/pay ?later|postpaid|simpl|lazypay/i.test(a.name) ? 'Pay later' : /anytime|credit line|flexi/i.test(a.name) ? 'Credit line' : 'Credit card');
   const cardMeta = (a, compact) => { const n = guessNetwork(a), k = guessKind(a); return `<span class="cc-meta">${compact && n ? '' : esc(k)}${n ? `<span class="cc-net">${esc(n)}</span>` : ''}</span>`; };
   const nextDueFromDay = (day) => {
@@ -96,9 +134,9 @@
             <div class="face-top"><span class="cc-name">${esc(p.a.name)}</span>${i === 0 ? cardMeta(p.a, true) : ''}</div>
             ${i === 0 ? `<div class="face-mid"><div class="cc-chip" aria-hidden="true"></div>${p.lb && p.lb.bv.status !== 'Add statement' ? tag(p.lb.bv.status) : ''}</div>` : ''}
             <div class="face-amt num ${p.owed > 0 ? '' : 'pos'}">${money0(Math.max(p.owed, 0))}</div></div>`;
-        if (faces.some((p) => p.a.card_image)) {
+        {
           // real card pictures fanned out, with each card's amount listed under them
-          const pic = (p, i) => `<div class="pic pic-${i}${p.a.card_image ? '' : ' plain'}" style="background:${cardBg(p.a)}" data-cc="${p.a.id}" title="${esc(p.a.name)}">${p.a.card_image ? '' : `<span class="cc-name">${esc(p.a.name)}</span>`}</div>`;
+          const pic = (p, i) => cardArt(p.a, `pic pic-${i}" data-cc="${p.a.id}" title="${esc(p.a.name)}`);
           return `<article class="cc cc-shared" tabindex="0" aria-label="${esc(list.map((a) => a.name).join(' and '))}, shared limit">
           <div class="pics pics-${faces.length}">${faces.map(pic).reverse().join('')}</div>
           <div class="pic-list">${faces.map((p) => `<div class="pic-row" data-cc="${p.a.id}"><span class="cc-name">${esc(p.a.name)}</span>${p.lb && p.lb.bv.status !== 'Add statement' ? tag(p.lb.bv.status) : ''}<span class="num ${p.owed > 0 ? '' : 'pos'}">${money0(Math.max(p.owed, 0))}</span></div>`).join('')}</div>
@@ -114,10 +152,9 @@
       const billLine = p.lb && p.lb.bv.status !== 'Add statement'
         ? `<div class="cc-bill"><span>Bill <b class="num">${money0(p.lb.bill.statement_amount)}</b>${p.lb.bv.pending && p.lb.bv.status !== 'Paid' ? ` · <b class="num">${money0(p.lb.bv.pending)}</b> left` : ''}</span>${tag(p.lb.bv.status)}</div>`
         : '<div class="cc-bill"><span class="muted">No statement added yet</span></div>';
-      return `<article class="cc${lightBg(a) ? ' light' : ''}${a.card_image ? ' has-img' : ''}" data-cc="${a.id}" tabindex="0" aria-label="${esc(a.name)} card">
-        <div class="cc-art" style="background:${cardBg(a)}"></div>
+      return `<article class="cc has-img" data-cc="${a.id}" tabindex="0" aria-label="${esc(a.name)} card">
+        ${cardArt(a, 'cc-art')}
         <div class="cc-top"><span class="cc-name">${esc(a.name)}</span>${cardMeta(a)}</div>
-        <div class="cc-chip" aria-hidden="true"></div>
         <div class="cc-label">Outstanding</div><div class="cc-amt num ${owed > 0 ? '' : 'pos'}">${money0(Math.max(owed, 0))}${owed < 0 ? `<span class="cc-credit"> + ${money0(-owed)} credit</span>` : ''}</div>
         ${limitRow}${billLine}${foot}</article>`;
     }).join('');
