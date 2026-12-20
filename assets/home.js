@@ -36,6 +36,68 @@
       <circle cx="${last[0]}" cy="${last[1]}" r="3.5" fill="${c}"/></svg>`;
   }
 
+
+  // =====================================================================
+  // Cards & loans (like the old Sheets canvas): one tile per credit card with its bill, plus EMIs and loans
+  // =====================================================================
+  const CARD_SKINS = [
+    'linear-gradient(135deg,#2B2B31 0%,#141417 55%,#0B0B0D 100%)', 'linear-gradient(135deg,#3A2E14 0%,#1A150B 60%,#0E0B06 100%)',
+    'linear-gradient(135deg,#13324A 0%,#0C1C2B 60%,#070F17 100%)', 'linear-gradient(135deg,#3D1620 0%,#200B11 60%,#120609 100%)',
+    'linear-gradient(135deg,#123B2E 0%,#0A2119 60%,#06130E 100%)', 'linear-gradient(135deg,#2E1F47 0%,#1A1129 60%,#0E0917 100%)'];
+  const skin = (name) => { let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return CARD_SKINS[h % CARD_SKINS.length]; };
+  const nextDueFromDay = (day) => {
+    if (!day) return null;
+    const t = new Date(); t.setHours(0, 0, 0, 0);
+    const mk = (y, m) => new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate()));
+    let d = mk(t.getFullYear(), t.getMonth()); if (d < t) d = mk(t.getFullYear(), t.getMonth() + 1);
+    return C.iso(d);
+  };
+  function cardsAndLoans(s) {
+    const cards = live().filter((a) => a.type === 'Credit');
+    const loans = live().filter((a) => a.type === 'Loan');
+    const emis = (S.data.recurring || []).filter((r) => r.kind === 'EMI').map((r) => ({ r, v: C.recurringView(r, today()) })).filter((x) => !x.v.ended);
+    if (!cards.length && !loans.length && !emis.length) return '';
+    const tag = (st) => `<span class="tag ${st === 'Paid' ? 'green' : st === 'Overdue' ? 'red' : st === 'Due' || st === 'Minimum paid' ? 'amber' : ''}">${st}</span>`;
+    const tiles = cards.map((a) => {
+      const c = s.credit.cards[a.id] || {};
+      const owed = s.balances[a.id];
+      const bills = (S.data.card_bills || []).filter((b) => b.account_id === a.id).sort((x, y) => String(y.statement_month || y.due_date || '').localeCompare(String(x.statement_month || x.due_date || '')));
+      const bill = bills[0]; const bv = bill ? C.billView(bill, today()) : null;
+      const dueDate = bill && bv && bv.status !== 'Paid' && bill.due_date ? bill.due_date : nextDueFromDay(a.due_day);
+      const billLine = bill && bv && bv.status !== 'Add statement'
+        ? `<div class="cc-bill"><span>Bill <b class="num">${money0(bill.statement_amount)}</b>${bv.pending && bv.status !== 'Paid' ? ` · <b class="num">${money0(bv.pending)}</b> left` : ''}</span>${tag(bv.status)}</div>`
+        : `<div class="cc-bill"><span class="muted">No statement added yet</span></div>`;
+      return `<article class="cc" style="background:${skin(a.name)}" data-cc="${a.id}" tabindex="0" aria-label="${esc(a.name)} card">
+        <div class="cc-top"><span class="cc-name">${esc(a.name)}</span>${c.shared ? `<span class="cc-chipnote">Shared limit</span>` : ''}</div>
+        <div class="cc-chip" aria-hidden="true"></div>
+        <div class="cc-label">Outstanding</div><div class="cc-amt num ${owed > 0 ? '' : 'pos'}">${money0(Math.max(owed, 0))}${owed < 0 ? `<span class="cc-credit"> + ${money0(-owed)} credit</span>` : ''}</div>
+        ${c.limit ? `<div class="cc-limit"><span>${money0(c.available)} free of ${money0(c.limit)}</span><span>${pct(c.utilisation)}</span></div>${meter(c.utilisation, 0.3, 0.7)}` : '<div class="cc-limit"><span class="muted">No limit set</span></div>'}
+        ${billLine}
+        <div class="cc-foot"><span>${dueDate ? `Due ${fdate(dueDate)}` : 'Set a due day'}${a.last4 ? ` · •••• ${esc(a.last4)}` : ''}</span>
+          ${bill && bv && bv.pending > 0 && bv.status !== 'Paid' ? `<button class="btn small" data-paybill="${bill.id}">Pay</button>` : ''}</div></article>`;
+    }).join('');
+    const loanRows = loans.map((a) => {
+      const bal = s.balances[a.id], rate = C.num(a.interest_rate), emi = C.num(a.min_payment);
+      const am = bal > 0 && rate && emi ? C.amortize(bal, rate, emi, 0, 0) : null;
+      return `<tr class="clickable" data-edit="accounts:${a.id}"><td><span class="cat-ico" aria-hidden="true">🏦</span>${esc(a.name)}<span class="sub" style="margin-left:40px">Loan${rate ? ` · ${(rate * 100).toFixed(2)}%` : ''}</span></td>
+        <td class="amt">${emi ? money0(emi) : '—'}<span class="sub">a month</span></td><td class="amt">${am && !am.neverEnds ? am.months : '—'}<span class="sub">months left</span></td><td class="amt">${money0(bal)}<span class="sub">outstanding</span></td></tr>`;
+    }).join('');
+    const emiRows = emis.sort((x, y) => (x.v.next || '9').localeCompare(y.v.next || '9')).map(({ r, v }) => {
+      const total = r.start_date && r.end_date ? Math.max(1, C.monthsBetween(r.start_date, r.end_date) + 1) : null;
+      const done = total && v.monthsLeft !== null ? Math.max(0, total - v.monthsLeft) : null;
+      return `<tr class="clickable" data-edit="recurring:${r.id}"><td><span class="cat-ico" aria-hidden="true">💳</span>${esc(r.name)}<span class="sub" style="margin-left:40px">${esc(acctName(r.account_id) || 'EMI')}${v.next ? ` · next ${fdate(v.next)}` : ''}</span>
+        ${total ? `<div style="margin:6px 0 0 40px">${meter(done / total, 2, 2)}</div>` : ''}</td>
+        <td class="amt">${money0(r.amount)}<span class="sub">${esc(r.frequency === 'Monthly' || !r.frequency ? 'a month' : r.frequency.toLowerCase())}</span></td>
+        <td class="amt">${v.monthsLeft === null ? '—' : v.monthsLeft}<span class="sub">${total ? `of ${total} left` : 'months left'}</span></td><td class="amt">${r.end_date ? fdate(r.end_date) : '—'}<span class="sub">ends</span></td></tr>`;
+    }).join('');
+    const emiTotal = emis.filter((x) => x.v.monthly).reduce((a, x) => a + x.v.monthly, 0) + loans.reduce((a, l) => a + (s.balances[l.id] > 0 ? C.num(l.min_payment) : 0), 0);
+    const cardOwed = cards.reduce((a, c) => a + Math.max(0, s.balances[c.id]), 0);
+    return `${cards.length ? `<div class="section-title"><h2>Credit cards</h2><span class="muted">${money0(cardOwed)} owed${s.credit.totalLimit ? ` · ${pct(s.credit.overallUtilisation)} of limits used` : ''} · <a href="#/bills">All bills</a></span></div>
+      <div class="cc-grid">${tiles}</div>` : ''}
+      ${loanRows || emiRows ? `<section class="panel" style="margin-bottom:22px"><div class="panel-head"><h2>Loans & EMIs</h2><span class="muted">${money0(emiTotal)} a month · <a href="#/debt">Payoff plan</a></span></div>
+        <div class="table-wrap"><table class="ledger"><tbody>${loanRows}${emiRows}</tbody></table></div></section>` : ''}`;
+  }
+
   // =====================================================================
   // Overview
   // =====================================================================
@@ -81,6 +143,7 @@
         <button class="qa" data-qa="Income"><span class="ico" style="background:rgba(74,222,155,.14)">↙</span><span>Add income<small>Salary, refunds, interest</small></span></button>
         <button class="qa" data-qa="Transfer"><span class="ico" style="background:rgba(122,162,255,.14)">⇄</span><span>Transfer or pay a card<small>Between your accounts</small></span></button>
       </div>
+      ${cardsAndLoans(s)}
       ${ins.length ? `<div class="section-title"><h2>Insights</h2><span class="muted">${ins.length} things Tally Up noticed</span></div>
       <div class="insights" tabindex="0" aria-label="Insights">${ins.map((i) => `<article class="insight ${i.tone}"><div class="i-title">${esc(i.title)}</div><div class="i-value">${i.isMoney ? money0(i.value) : esc(i.value)}</div><div class="i-body">${esc(i.body)}</div></article>`).join('')}</div>` : ''}
       <div class="grid-2" style="margin-bottom:20px">
@@ -96,16 +159,15 @@
           ${up.length ? `<table class="ledger"><tbody>${up.map((u) => `<tr><td><span class="cat-ico" aria-hidden="true">${u.kind === 'Card bill' ? '💳' : u.kind === 'EMI' ? '🏦' : '🔁'}</span>${esc(u.name)}<span class="sub" style="margin-left:40px">${esc(u.kind)}</span></td><td style="white-space:nowrap">${u.overdue ? '<span class="tag red">Overdue</span>' : fdate(u.date)}</td><td class="amt">${money(u.amount)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Nothing due. Add card bills and EMIs to see them here.</p>'}</section>
       </div>
       <div class="grid-2">
-        <section class="panel"><div class="panel-head"><h2>Credit lines</h2><span class="muted">${s.credit.totalLimit ? `${pct(s.credit.overallUtilisation)} of ${money0(s.credit.totalLimit)} used` : ''}</span></div>
-          ${Object.values(groups).length ? `<div class="lines">${Object.values(groups).map((g) => `<div class="line"><div><b>${esc(g.name)}</b>${g.shared ? `<span class="sub muted" style="display:block;font-size:12px">${esc(g.cards.join(' + '))}</span>` : ''}</div>
-            <div class="num" style="text-align:right">${g.available === null ? money(g.groupUsed) + ' owed' : money0(g.available) + ' free'}<span class="sub muted" style="display:block;font-size:12px">${g.limit ? `${money0(g.groupUsed)} of ${money0(g.limit)}` : 'No limit set'}</span></div>
-            ${g.limit ? meter(g.utilisation, 0.3, 0.7) : ''}</div>`).join('')}</div>` : '<p class="muted">No credit cards yet.</p>'}</section>
-        <section class="panel"><div class="panel-head"><h2>Goals & people</h2><a href="#/goals">All goals</a></div>
-          ${goals.length ? `<div class="lines">${goals.slice(0, 3).map((g) => { const P = C.goalProgress(g, S.data.investments, today()); return `<div class="line"><div>🎯 ${esc(g.name)}</div><div class="num" style="text-align:right">${money0(P.total)} <span class="muted">of ${money0(g.target)}</span></div>${meter(P.pct, 2, 2)}</div>`; }).join('')}</div>` : '<p class="muted" style="margin-top:0">No goals yet. <button class="link" data-add="goals">Add one</button></p>'}
-          ${s.people.filter((p) => p.net !== 0).length ? `<h3 style="margin:16px 0 4px">People</h3><table class="ledger"><tbody>${s.people.filter((p) => p.net !== 0).slice(0, 4).map((p) => `<tr><td>${esc(p.person)}<span class="sub">${p.net > 0 ? 'Owes you' : 'You owe'}</span></td><td class="amt">${T.signed(p.net)}</td></tr>`).join('')}</tbody></table>` : ''}</section>
+        <section class="panel"><div class="panel-head"><h2>Goals</h2><a href="#/goals">All goals</a></div>
+          ${goals.length ? `<div class="lines">${goals.slice(0, 4).map((g) => { const P = C.goalProgress(g, S.data.investments, today()); return `<div class="line"><div>🎯 ${esc(g.name)}</div><div class="num" style="text-align:right">${money0(P.total)} <span class="muted">of ${money0(g.target)}</span></div>${meter(P.pct, 2, 2)}</div>`; }).join('')}</div>` : '<p class="muted" style="margin-top:0">No goals yet. <button class="link" data-add="goals">Add one</button></p>'}</section>
+        <section class="panel"><div class="panel-head"><h2>People</h2><a href="#/people">Lent & borrowed</a></div>
+          ${s.people.filter((p) => p.net !== 0).length ? `<table class="ledger"><tbody>${s.people.filter((p) => p.net !== 0).slice(0, 5).map((p) => `<tr><td>${esc(p.person)}<span class="sub">${p.net > 0 ? 'Owes you' : 'You owe'}</span></td><td class="amt">${T.signed(p.net)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin-top:0">Nobody owes you, and you owe nobody.</p>'}</section>
       </div>`);
 
     countUp($('[data-count]'), s.netWorth, money0);
+    $$('[data-paybill]').forEach((btn) => btn.addEventListener('click', (e) => { e.stopPropagation(); T.payBill(btn.dataset.paybill); }));
+    $$('[data-cc]').forEach((el) => el.addEventListener('click', (e) => { if (e.target.closest('button')) return; location.hash = '#/transactions?account=' + el.dataset.cc; }));
     $$('[data-qa]').forEach((b) => b.addEventListener('click', () => T.quickAdd(b.dataset.qa)));
     // spending pace: cumulative spend by day, this month vs last month
     const now = new Date(), y = now.getFullYear(), m = now.getMonth();

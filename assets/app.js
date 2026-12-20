@@ -4,7 +4,7 @@
   const CFG = window.APP_CONFIG || {};
   const store = window.Store.create(CFG);
   const APP = CFG.APP_NAME || 'Tally Up';
-  const MARK = `<img class="logo" src="assets/img/logo-dark.png?v=202612110152" alt="${APP}" width="154" height="40">`;
+  const MARK = `<img class="logo" src="assets/img/logo-dark.png?v=202612210037" alt="${APP}" width="154" height="40">`;
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const esc = (v) => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1013,7 +1013,7 @@
   window.TU = Object.assign(window.TU || {}, {
     S, C, store, CFG, APP, $, $$, esc, money, money0, pct, fdate, fmonth, signed, acctName, live, acctOpts, catOpts, allTags, base, today, thisMonth,
     toast, fail, reload, render, openForm, FORMS, head, main, empty, meter, chart, PALETTE, rupeeTick, tipMoney, download, csvCell, parseCSV, addTxBtn, bookRole,
-    MARK, TX_TYPES, MONTHS, budgetLine, destroyCharts, authLayout, vDashboard, greeting, firstName, guilloche, setFormValue: null,
+    MARK, payBill, TX_TYPES, MONTHS, budgetLine, destroyCharts, authLayout, vDashboard, greeting, firstName, guilloche, setFormValue: null,
   });
   function renderSetup(reconnect) {
     authLayout(`<h2>${reconnect ? 'Reconnect the database' : 'Finish setting up'}</h2><p class="muted" style="margin:0">${reconnect ? 'The database password was changed in hPanel, so the site can’t open the database. Enter the current password of the <b>u250373472_tallyup</b> database. Your data is safe.' : 'This is a one-time step for the site owner. Enter the password of the <b>u250373472_tallyup</b> database. You can see or change it in hPanel → Databases.'}</p>
