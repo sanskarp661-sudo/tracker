@@ -44,7 +44,22 @@
     'linear-gradient(135deg,#2B2B31 0%,#141417 55%,#0B0B0D 100%)', 'linear-gradient(135deg,#3A2E14 0%,#1A150B 60%,#0E0B06 100%)',
     'linear-gradient(135deg,#13324A 0%,#0C1C2B 60%,#070F17 100%)', 'linear-gradient(135deg,#3D1620 0%,#200B11 60%,#120609 100%)',
     'linear-gradient(135deg,#123B2E 0%,#0A2119 60%,#06130E 100%)', 'linear-gradient(135deg,#2E1F47 0%,#1A1129 60%,#0E0917 100%)'];
-  const skin = (name) => { let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return CARD_SKINS[h % CARD_SKINS.length]; };
+  // Card finishes the owner can pick in Accounts, so a tile looks like their real card (colour only, no bank artwork).
+  const CARD_COLORS = {
+    'Matte black': 'linear-gradient(135deg,#2A2A2F 0%,#141417 55%,#09090B 100%)', 'Metal grey': 'linear-gradient(135deg,#5B5F66 0%,#34373C 55%,#1E2024 100%)',
+    'Silver': 'linear-gradient(135deg,#8E949C 0%,#5D636B 55%,#3A3F45 100%)', 'Gold': 'linear-gradient(135deg,#8A6A2B 0%,#5A441A 55%,#2E230D 100%)',
+    'Rose gold': 'linear-gradient(135deg,#8F5E5A 0%,#5C3936 55%,#311E1C 100%)', 'Navy': 'linear-gradient(135deg,#1B3558 0%,#10223B 55%,#081322 100%)',
+    'Royal blue': 'linear-gradient(135deg,#2346A0 0%,#162E6B 55%,#0B1A3F 100%)', 'Sky blue': 'linear-gradient(135deg,#2E7FB8 0%,#1C5480 55%,#0E2F4A 100%)',
+    'Teal': 'linear-gradient(135deg,#136B6B 0%,#0C4646 55%,#062727 100%)', 'Emerald': 'linear-gradient(135deg,#17694B 0%,#0E4532 55%,#07261C 100%)',
+    'Burgundy': 'linear-gradient(135deg,#6B1A2B 0%,#46101C 55%,#26080F 100%)', 'Red': 'linear-gradient(135deg,#B3242E 0%,#7A161E 55%,#430B10 100%)',
+    'Orange': 'linear-gradient(135deg,#C2561A 0%,#843910 55%,#481E08 100%)', 'Purple': 'linear-gradient(135deg,#4B2A7A 0%,#311B52 55%,#1B0E2E 100%)',
+    'Pink': 'linear-gradient(135deg,#A63A72 0%,#70264D 55%,#3D142A 100%)', 'White pearl': 'linear-gradient(135deg,#E9E6DF 0%,#C9C5BC 55%,#A29E95 100%)' };
+  T.CARD_COLORS = CARD_COLORS;
+  const skin = (name, color) => { if (color && CARD_COLORS[color]) return CARD_COLORS[color]; let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return CARD_SKINS[h % CARD_SKINS.length]; };
+  const isLight = (color) => color === 'White pearl' || color === 'Silver';
+  const guessNetwork = (a) => a.network || (/rupay/i.test(a.name) ? 'RuPay' : /visa/i.test(a.name) ? 'Visa' : /master/i.test(a.name) ? 'Mastercard' : /amex|american express/i.test(a.name) ? 'Amex' : /diners/i.test(a.name) ? 'Diners' : '');
+  const guessKind = (a) => a.card_kind || (/pay ?later|postpaid|simpl|lazypay/i.test(a.name) ? 'Pay later' : /anytime|credit line|flexi/i.test(a.name) ? 'Credit line' : 'Credit card');
+  const cardMeta = (a, compact) => { const n = guessNetwork(a), k = guessKind(a); return `<span class="cc-meta">${compact && n ? '' : esc(k)}${n ? `<span class="cc-net">${esc(n)}</span>` : ''}</span>`; };
   const nextDueFromDay = (day) => {
     if (!day) return null;
     const t = new Date(); t.setHours(0, 0, 0, 0);
@@ -74,9 +89,9 @@
       if (shared) {
         // stacked card faces: the one with more owed sits in front
         const faces = parts.slice().sort((x, y) => y.owed - x.owed).slice(0, 3);
-        const face = (p, i) => `<div class="face face-${i}" style="background:${skin(p.a.name)}" data-cc="${p.a.id}">
-            <div class="face-top"><span class="cc-name">${esc(p.a.name)}</span>${p.lb && p.lb.bv.status !== 'Add statement' ? tag(p.lb.bv.status) : ''}</div>
-            ${i === 0 ? '<div class="cc-chip" aria-hidden="true"></div>' : ''}
+        const face = (p, i) => `<div class="face face-${i}${isLight(p.a.card_color) ? ' light' : ''}" style="background:${skin(p.a.name, p.a.card_color)}" data-cc="${p.a.id}">
+            <div class="face-top"><span class="cc-name">${esc(p.a.name)}</span>${i === 0 ? cardMeta(p.a, true) : ''}</div>
+            ${i === 0 ? `<div class="face-mid"><div class="cc-chip" aria-hidden="true"></div>${p.lb && p.lb.bv.status !== 'Add statement' ? tag(p.lb.bv.status) : ''}</div>` : ''}
             <div class="face-amt num ${p.owed > 0 ? '' : 'pos'}">${money0(Math.max(p.owed, 0))}</div></div>`;
         return `<article class="cc cc-shared" tabindex="0" aria-label="${esc(list.map((a) => a.name).join(' and '))}, shared limit">
           <div class="stack stack-${faces.length}">${faces.map(face).reverse().join('')}</div>
@@ -87,8 +102,8 @@
       const billLine = p.lb && p.lb.bv.status !== 'Add statement'
         ? `<div class="cc-bill"><span>Bill <b class="num">${money0(p.lb.bill.statement_amount)}</b>${p.lb.bv.pending && p.lb.bv.status !== 'Paid' ? ` · <b class="num">${money0(p.lb.bv.pending)}</b> left` : ''}</span>${tag(p.lb.bv.status)}</div>`
         : '<div class="cc-bill"><span class="muted">No statement added yet</span></div>';
-      return `<article class="cc" style="background:${skin(a.name)}" data-cc="${a.id}" tabindex="0" aria-label="${esc(a.name)} card">
-        <div class="cc-top"><span class="cc-name">${esc(a.name)}</span></div>
+      return `<article class="cc${isLight(a.card_color) ? ' light' : ''}" style="background:${skin(a.name, a.card_color)}" data-cc="${a.id}" tabindex="0" aria-label="${esc(a.name)} card">
+        <div class="cc-top"><span class="cc-name">${esc(a.name)}</span>${cardMeta(a)}</div>
         <div class="cc-chip" aria-hidden="true"></div>
         <div class="cc-label">Outstanding</div><div class="cc-amt num ${owed > 0 ? '' : 'pos'}">${money0(Math.max(owed, 0))}${owed < 0 ? `<span class="cc-credit"> + ${money0(-owed)} credit</span>` : ''}</div>
         ${limitRow}${billLine}${foot}</article>`;

@@ -14,7 +14,7 @@ const TU_HOSTS = ['localhost', 'srv1498.hstgr.io', '127.0.0.1'];
 // s text, n number, i whole number, b yes/no, d date, a account id (must be the user's), j JSON list
 $T = [
     'accounts' => ['name' => 's', 'type' => 's', 'opening_balance' => 'n', 'credit_limit' => 'n', 'statement_day' => 'i', 'due_day' => 'i', 'limit_group' => 's',
-        'archived' => 'b', 'sort' => 'i', 'interest_rate' => 'n', 'min_payment' => 'n', 'last4' => 's'],
+        'archived' => 'b', 'sort' => 'i', 'interest_rate' => 'n', 'min_payment' => 'n', 'last4' => 's', 'network' => 's', 'card_kind' => 's', 'card_color' => 's'],
     'categories' => ['name' => 's', 'kind' => 's', 'sort' => 'i', 'grp' => 's'],
     'transactions' => ['date' => 'd', 'description' => 's', 'type' => 's', 'category' => 's', 'from_account_id' => 'a', 'to_account_id' => 'a', 'amount' => 'n', 'notes' => 's',
         'tags' => 's', 'splits' => 'j', 'currency' => 's', 'original_amount' => 'n', 'fx_rate' => 'n', 'tax_section' => 's', 'attachment_id' => 's', 'recurring_id' => 's'],
@@ -33,7 +33,7 @@ $SERVER_ONLY = ['recurring' => ['previous_amount', 'price_changed_at', 'last_log
 $REQUIRED = ['accounts' => ['name', 'type'], 'categories' => ['name'], 'transactions' => ['type', 'amount'], 'card_bills' => ['account_id'],
     'recurring' => ['name', 'amount'], 'investments' => ['name'], 'ledger' => ['person', 'direction', 'amount'], 'budgets' => ['category'],
     'goals' => ['name', 'target'], 'rules' => ['match_text'], 'snapshots' => ['month']];
-$ENUMS = ['accounts.type' => ['Bank', 'Credit', 'Cash', 'Wallet', 'Loan'], 'categories.kind' => ['expense', 'income', 'transfer'],
+$ENUMS = ['accounts.type' => ['Bank', 'Credit', 'Cash', 'Wallet', 'Loan'], 'accounts.network' => ['Visa', 'Mastercard', 'RuPay', 'Amex', 'Diners', 'Other'], 'accounts.card_kind' => ['Credit card', 'Pay later', 'Credit line'], 'categories.kind' => ['expense', 'income', 'transfer'],
     'categories.grp' => ['Needs', 'Wants', 'Savings'],
     'transactions.type' => ['Expense', 'Income', 'Refund', 'Transfer', 'Card Bill Payment', 'Investment'], 'recurring.kind' => ['EMI', 'Subscription'],
     'recurring.frequency' => ['Monthly', 'Quarterly', 'Half-yearly', 'Yearly'], 'ledger.direction' => ['Lent', 'Borrowed'],
@@ -70,7 +70,7 @@ function ddl(PDO $db, string $sql): void {
 }
 
 // ---------- migrations: bring an older database up to date, once ----------
-const TU_SCHEMA_VERSION = 3;
+const TU_SCHEMA_VERSION = 4;
 function migrate(PDO $db): void {
     $E = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
     ddl($db, "CREATE TABLE IF NOT EXISTS meta (k VARCHAR(64) PRIMARY KEY, v VARCHAR(255) NOT NULL)$E");
@@ -108,6 +108,10 @@ function migrate(PDO $db): void {
     }
     if ($v < 3) {
         try { $db->exec('ALTER TABLE `goals` ADD COLUMN `investment_ids` VARCHAR(1000) NULL'); } catch (Throwable $e) { /* already there */ }
+    }
+    if ($v < 4) {
+        foreach (['network' => 'VARCHAR(20) NULL', 'card_kind' => 'VARCHAR(20) NULL', 'card_color' => 'VARCHAR(20) NULL'] as $c => $def)
+            try { $db->exec("ALTER TABLE `accounts` ADD COLUMN `$c` $def"); } catch (Throwable $e) { /* already there */ }
     }
     $db->prepare('DELETE FROM meta WHERE k = ?')->execute(['schema']);
     $db->prepare('INSERT INTO meta (k, v) VALUES (?, ?)')->execute(['schema', (string)TU_SCHEMA_VERSION]);

@@ -430,3 +430,13 @@ body.privacy .cc-amt, body.privacy .cc-limit span:first-child, body.privacy .cc-
 .shared-sum { display: flex; justify-content: space-between; align-items: baseline; }
 .cc-amt-sm { font-family: var(--display); font-weight: 700; font-size: 18px; }
 body.privacy .face-amt, body.privacy .cc-amt-sm { filter: blur(8px); }
+
+.cc-meta { display: inline-flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 700; color: rgba(255,255,255,.7); white-space: nowrap; }
+.cc-net { font-family: var(--display); font-weight: 800; font-size: 12.5px; letter-spacing: .02em; color: #fff; padding: 2px 8px; border-radius: 6px; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.18); }
+.face-mid { display: flex; align-items: center; justify-content: space-between; }
+.cc.light, .face.light { color: #141417; }
+.cc.light .cc-label, .cc.light .cc-limit, .cc.light .cc-foot, .cc.light .cc-bill, .cc.light .cc-meta, .face.light .cc-meta { color: rgba(0,0,0,.6); }
+.cc.light .cc-net, .face.light .cc-net { color: #141417; background: rgba(0,0,0,.08); border-color: rgba(0,0,0,.18); }
+.cc.light .cc-amt, .cc.light .cc-name, .face.light .face-amt, .face.light .cc-name { color: #141417; }
+.cc-top .cc-name, .face-top .cc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.face-top { min-width: 0; }
