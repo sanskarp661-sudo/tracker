@@ -302,6 +302,105 @@
     return { months: month, interest: r2(totalInterest), order: finished, series, stuck: month >= 600, debts: list.map((d) => ({ ...d, interest: r2(d.interest) })) };
   }
 
+  // ---------- planner: repayment plan and goal budget ----------
+  // Average monthly income and spending by category over the last n months that have entries.
+  function planBaseline(state, asOf, n) {
+    n = n || 3; const d = toDate(asOf); const flows = [];
+    for (let i = 1; i <= 12 && flows.length < n; i++) { const mk = monthKey(new Date(d.getFullYear(), d.getMonth() - i, 1)); const f = monthFlows(state.transactions || [], mk); if (f.income || f.expense) flows.push({ month: mk, ...f }); }
+    if (!flows.length) { const mk = monthKey(d); const f = monthFlows(state.transactions || [], mk); if (f.income || f.expense) flows.push({ month: mk, ...f }); }
+    const k = flows.length || 1, byCategory = {};
+    for (const f of flows) for (const [c, v] of Object.entries(f.byCategory)) byCategory[c] = (byCategory[c] || 0) + v / k;
+    for (const c in byCategory) { byCategory[c] = r2(byCategory[c]); if (byCategory[c] <= 0) delete byCategory[c]; }
+    const income = r2(flows.reduce((a, f) => a + f.income, 0) / k), expense = r2(flows.reduce((a, f) => a + f.expense, 0) / k);
+    return { months: flows.map((f) => f.month), income, expense, surplus: r2(income - expense), byCategory };
+  }
+  // Everything the user has to repay: cards, pay-later, credit lines, loans, and money borrowed from people.
+  function debtList(state, asOf) {
+    const s = summary(state, asOf); const out = [];
+    for (const a of (state.accounts || []).filter((x) => !x.archived && ['Credit', 'Loan'].includes(x.type))) {
+      const bal = r2(s.balances[a.id]); if (!(bal > 0.5)) continue;
+      const kind = a.type === 'Loan' ? 'Loan' : a.card_kind || (/pay ?later|postpaid|simpl|lazypay/i.test(a.name) ? 'Pay later' : /anytime|credit line|flexi/i.test(a.name) ? 'Credit line' : 'Credit card');
+      const defRate = kind === 'Loan' ? 0.11 : kind === 'Pay later' ? 0 : kind === 'Credit line' ? 0.16 : 0.42;
+      const rate = num(a.interest_rate) || defRate;
+      let min = num(a.min_payment);
+      if (!min) min = kind === 'Pay later' ? bal : kind === 'Loan' ? Math.max(500, bal * 0.02) : kind === 'Credit line' ? Math.max(500, bal * 0.03) : Math.max(200, bal * 0.05);
+      out.push({ id: a.id, name: a.name, kind, balance: bal, rate, min: r2(Math.min(min, bal)), assumedRate: !num(a.interest_rate), assumedMin: !num(a.min_payment), due_day: a.due_day || null });
+    }
+    const pending = {};
+    for (const e of state.ledger || []) { const k = (e.person || '').trim(); if (!k) continue; const p = (pending[k] = pending[k] || { due: null }); const left = Math.max(0, num(e.amount) - num(e.returned)); if (e.direction === 'Borrowed' && left > 0 && e.due_date && (!p.due || e.due_date < p.due)) p.due = e.due_date; }
+    for (const p of s.people.filter((x) => x.net < -0.5)) {
+      const bal = -p.net, due = (pending[p.person] || {}).due;
+      const months = due ? Math.max(1, monthsBetween(asOf, due) + 1) : null;
+      out.push({ id: 'person:' + p.person, name: p.person, kind: 'Borrowed', balance: bal, rate: 0, min: months ? r2(bal / months) : 0, due_date: due || null, assumedRate: false, assumedMin: false });
+    }
+    return out;
+  }
+  // Month-by-month repayment with a fixed monthly amount. Minimums first, the rest to the debt chosen by the method.
+  function repaySchedule(debts, monthly, method, lump) {
+    const list = debts.filter((d) => num(d.balance) > 0).map((d) => ({ ...d, bal: num(d.balance), payoff: null, interest: 0 }));
+    let cash = Math.max(0, num(lump));
+    const pick = () => list.filter((d) => d.bal > 0.005).sort(method === 'snowball'
+      ? (a, b) => (a.kind === 'Borrowed') - (b.kind === 'Borrowed') || a.bal - b.bal
+      : (a, b) => (a.kind === 'Borrowed') - (b.kind === 'Borrowed') || b.rate - a.rate || a.bal - b.bal);
+    const lumpPaid = {};
+    for (const d of pick()) { if (cash <= 0) break; const p = Math.min(cash, d.bal); d.bal -= p; cash -= p; lumpPaid[d.id] = r2(p); if (d.bal <= 0.005) { d.bal = 0; d.payoff = 0; } }
+    const mins = list.reduce((a, d) => a + (d.bal > 0 ? Math.min(d.min, d.bal) : 0), 0);
+    const schedule = []; let m = 0, interest = 0;
+    const total = () => list.reduce((a, d) => a + Math.max(d.bal, 0), 0);
+    if (num(monthly) + 0.5 < mins) return { stuck: true, short: r2(mins - num(monthly)), mins: r2(mins), months: null, interest: null, schedule, debts: list, lumpPaid };
+    while (total() > 0.005 && m < 480) {
+      m++; const pays = {};
+      for (const d of list) if (d.bal > 0) { const i = d.bal * d.rate / 12; d.bal += i; d.interest += i; interest += i; }
+      let pool = num(monthly);
+      for (const d of list) if (d.bal > 0) { const p = Math.min(d.min, d.bal, pool); d.bal -= p; pool -= p; pays[d.id] = (pays[d.id] || 0) + p; }
+      for (const d of pick()) { if (pool <= 0.005) break; const p = Math.min(pool, d.bal); d.bal -= p; pool -= p; pays[d.id] = (pays[d.id] || 0) + p; }
+      for (const d of list) if (d.bal <= 0.005 && d.payoff === null) { d.bal = 0; d.payoff = m; }
+      for (const k in pays) pays[k] = r2(pays[k]);
+      schedule.push({ month: m, pays, left: r2(total()) });
+      if (m > 3 && schedule[m - 1].left >= schedule[m - 2].left && schedule[m - 1].left > 0) return { stuck: true, short: 0, mins: r2(mins), months: null, interest: r2(interest), schedule, debts: list, lumpPaid };
+    }
+    const order = list.filter((d) => d.payoff !== null).sort((a, b) => a.payoff - b.payoff).map((d) => d.id);
+    return { stuck: m >= 480, months: m, interest: r2(interest), schedule, order, mins: r2(mins), debts: list.map((d) => ({ ...d, interest: r2(d.interest) })), lumpPaid };
+  }
+  // Phases of a schedule: which debt gets the extra money from which month to which.
+  function repayPhases(plan) {
+    if (!plan || plan.stuck) return [];
+    const by = Object.fromEntries(plan.debts.map((d) => [d.id, d]));
+    const phases = []; let start = 1;
+    for (const id of plan.order) {
+      const d = by[id]; if (d.payoff === 0 || num(d.min) >= num(d.balance)) continue;
+      if (d.payoff < start) continue;
+      const rows = plan.schedule.slice(start - 1, d.payoff);
+      const avg = rows.length ? r2(rows.reduce((a, r) => a + (r.pays[id] || 0), 0) / rows.length) : 0;
+      phases.push({ id, name: d.name, from: start, to: d.payoff, monthly: avg });
+      start = d.payoff + 1;
+    }
+    return phases;
+  }
+  const PROTECTED = ['Rent', 'EMI', 'Bills & Utilities', 'Health', 'Education', 'Business'];
+  // A complete monthly budget that frees up `need` a month for a goal (and `reserve` for repayments).
+  function goalBudget({ income, byCategory, categories, need, reserve, overrides }) {
+    const up = (x) => Math.ceil(x / 100) * 100, down = (x) => Math.floor(x / 100) * 100;
+    const lines = Object.entries(byCategory || {}).filter(([, v]) => v > 0).map(([c, v]) => ({ category: c, usual: r2(v), group: groupOfCategory(c, categories), plan: up(v), protected: PROTECTED.includes(c) }))
+      .sort((a, b) => b.usual - a.usual);
+    const spend = () => lines.reduce((a, l) => a + l.plan, 0);
+    let room = num(income) - spend() - num(reserve);
+    let short = num(need) - room;
+    const wants = lines.filter((l) => l.group === 'Wants' && !l.protected), needs = lines.filter((l) => l.group !== 'Wants' && !l.protected);
+    const cut = (group, maxRate) => {
+      const base = group.reduce((a, l) => a + l.usual, 0); if (short <= 0 || !base) return;
+      const rate = Math.min(maxRate, short / base);
+      for (const l of group) l.plan = Math.max(0, down(l.usual * (1 - rate)));
+      room = num(income) - spend() - num(reserve); short = num(need) - room;
+    };
+    cut(wants, 0.35); cut(needs, 0.1);
+    for (const o of overrides || []) { const l = lines.find((x) => x.category === o.category); if (l && num(o.limit) >= 0 && num(o.limit) <= l.usual * 1.5 + 100) { l.plan = Math.round(num(o.limit)); l.ai = o.reason || true; } }
+    room = num(income) - spend() - num(reserve);
+    const saving = r2(Math.max(0, Math.min(num(need), room)));
+    for (const l of lines) l.change = r2(l.plan - l.usual);
+    return { lines, spend: r2(spend()), reserve: r2(num(reserve)), saving, spare: r2(Math.max(0, room - saving)), short: r2(Math.max(0, num(need) - saving)), reachable: saving >= num(need) - 1 };
+  }
+
   // ---------- loan amortization ----------
   // From today's outstanding balance, yearly rate and monthly EMI, with optional lump-sum prepayment now and extra each month.
   function amortize(balance, rate, emi, lump, extraMonthly) {
@@ -645,7 +744,7 @@
     return items.sort((a, b) => a.date.localeCompare(b.date));
   }
 
-  const Calc = { overdrafts, negativeLiquid, NO_OVERDRAFT, netWorthHistory, insights, goalProgress, parseSplits, categoryParts, budgetViewRollover, groupOfCategory, rule503020, DEFAULT_GROUPS, payoffPlan, amortize, emiFor, cagr, xirr, portfolioXirr, allocation, fire,
+  const Calc = { planBaseline, debtList, repaySchedule, repayPhases, goalBudget, overdrafts, negativeLiquid, NO_OVERDRAFT, netWorthHistory, insights, goalProgress, parseSplits, categoryParts, budgetViewRollover, groupOfCategory, rule503020, DEFAULT_GROUPS, payoffPlan, amortize, emiFor, cagr, xirr, portfolioXirr, allocation, fire,
     applyRules, parseDateLoose, parseBankMessage, parseBankMessages, matchAccountByLast4, parseOFX, TAX_SECTIONS, fyOf, taxSummary, dailySpend, cashFlow, convert,
     toDate, iso, monthKey, addMonths, monthsBetween, daysBetween, r2, num, accountBalances, creditView, investmentValue,
     fdMaturityValue, ledgerByPerson, billView, recurringView, monthFlows, trend, budgetView, topMerchants, spendByAccount, summary, upcoming, FREQ_MONTHS };

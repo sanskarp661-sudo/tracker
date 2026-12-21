@@ -4,7 +4,7 @@
   const CFG = window.APP_CONFIG || {};
   const store = window.Store.create(CFG);
   const APP = CFG.APP_NAME || 'Tally Up';
-  const MARK = `<img class="logo" src="assets/img/logo-dark.png?v=202612210125" alt="${APP}" width="154" height="40">`;
+  const MARK = `<img class="logo" src="assets/img/logo-dark.png?v=202612211820" alt="${APP}" width="154" height="40">`;
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const esc = (v) => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -388,7 +388,7 @@
   // ---------- routing ----------
   const NAV = [
     ['dashboard', 'Overview'], ['transactions', 'Transactions'], ['accounts', 'Accounts & cards'], ['bills', 'Card bills'],
-    ['recurring', 'EMIs & subscriptions'], ['debt', 'Debt & loans'], ['budget', 'Budget'], ['goals', 'Goals'], ['investments', 'Investments'],
+    ['recurring', 'EMIs & subscriptions'], ['debt', 'Debt & loans'], ['budget', 'Budget'], ['goals', 'Goals'], ['planner', 'AI planner'], ['investments', 'Investments'],
     ['people', 'Lent & borrowed'], ['analytics', 'Analysis'], ['planning', 'Planning & tax'], ['settings', 'Settings'],
   ];
   const MOBILE_NAV = [['dashboard', 'Overview'], ['transactions', 'Entries'], ['accounts', 'Accounts'], ['budget', 'Budget'], ['analytics', 'Analysis'], ['more', 'More']];

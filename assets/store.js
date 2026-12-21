@@ -100,6 +100,9 @@
       async backupGet(date) { return call('backup_get', null, 'GET', '&date=' + encodeURIComponent(date)); },
       async backupNow() { return call('backup_now'); },
       async serverInfo() { return call('server_info', null, 'GET'); },
+      async aiStatus() { return call('ai_status', null, 'GET'); },
+      async aiSetup(dbPassword, key) { return call('ai_setup', { db_password: dbPassword, key }); },
+      async aiPlan(kind, facts) { return call('ai_plan', { kind, facts }); },
       async deleteAccount() { await call('delete_account'); user = null; listener(null); },
     };
   }

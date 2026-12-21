@@ -138,7 +138,7 @@ if ($book !== '' && $book !== $me['id']) {
     $uid = $book; $role = $s['role'] === 'editor' ? 'editor' : 'viewer';
 }
 $canWrite = $role !== 'viewer';
-$readOnlyGet = ['all', 'file', 'fx', 'backups', 'backup_get', 'books', 'shares', 'server_info'];
+$readOnlyGet = ['all', 'file', 'fx', 'backups', 'backup_get', 'books', 'shares', 'server_info', 'ai_status'];
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' && !in_array($action, $readOnlyGet, true)) fail(405, 'Use POST.');
 
 switch ($action) {
@@ -303,6 +303,33 @@ switch ($action) {
         file_put_contents($cache, json_encode($res));
         out($res);
 
+    case 'ai_status':
+        out(['enabled' => aiKey($CFG) !== '', 'used_today' => aiUsed($db, $me['id']), 'daily_limit' => aiLimit($CFG)]);
+
+    case 'ai_setup': // the site owner switches AI planning on or off; proven by the database password
+        $pass = (string)($in['db_password'] ?? ''); $key = trim((string)($in['key'] ?? ''));
+        if (empty($CFG['db_pass']) || !hash_equals((string)$CFG['db_pass'], $pass)) { usleep(800000); fail(403, 'That isn’t this site’s database password. Only the site owner can switch AI on.'); }
+        if ($key !== '' && !preg_match('/^sk-ant-[A-Za-z0-9_\-]{20,}$/', $key)) fail(422, 'That doesn’t look like an Anthropic API key. It starts with sk-ant-.');
+        $new = $CFG; if ($key === '') unset($new['ai_key']); else $new['ai_key'] = $key;
+        $php = "<?php\n// Written by Tally Up setup. Keeps your database password and AI key on this server only (not in GitHub).\nreturn " . var_export($new, true) . ";\n";
+        if (@file_put_contents($configFile, $php, LOCK_EX) === false) fail(500, 'Could not save api/config.php. In hPanel → File Manager, make sure the api folder can be written to, then try again.');
+        @chmod($configFile, 0600);
+        if (function_exists('opcache_invalidate')) @opcache_invalidate($configFile, true);
+        out(['ok' => true, 'enabled' => $key !== '']);
+
+    case 'ai_plan':
+        $key = aiKey($CFG);
+        if ($key === '') fail(501, 'AI planning isn’t switched on for this site yet.');
+        $kind = (string)($in['kind'] ?? '');
+        if (!in_array($kind, ['repay', 'goal'], true)) fail(400, 'Unknown plan.');
+        $facts = $in['facts'] ?? null;
+        $factsJson = json_encode($facts, JSON_UNESCAPED_UNICODE);
+        if (!is_array($facts) || strlen($factsJson) > 24000) fail(422, 'Too much data for one plan.');
+        if (aiUsed($db, $me['id']) >= aiLimit($CFG)) fail(429, 'You’ve used today’s AI plans. The built-in plan still works; AI is back tomorrow.');
+        $res = aiPlan($CFG, $key, $kind, $factsJson);
+        aiCount($db, $me['id']);
+        out($res);
+
     case 'backups':
         if ($role !== 'owner') out([]);
         $files = glob(backupDir($uid) . '/*.tub') ?: []; rsort($files);
@@ -364,6 +391,64 @@ function httpGet(string $url): ?string {
     }
     $r = @file_get_contents($url, false, stream_context_create(['http' => ['timeout' => 8]]));
     return $r === false ? null : $r;
+}
+// ---------- AI planning (Claude by Anthropic) ----------
+function aiKey(array $CFG): string { return (string)($CFG['ai_key'] ?? ''); }
+function aiLimit(array $CFG): int { return (int)($CFG['ai_daily_limit'] ?? 25); }
+function aiUsed(PDO $db, string $id): int { $q = $db->prepare('SELECT v FROM meta WHERE k = ?'); $q->execute(['ai:' . $id . ':' . today()]); return (int)($q->fetchColumn() ?: 0); }
+function aiCount(PDO $db, string $id): void {
+    $k = 'ai:' . $id . ':' . today(); $n = aiUsed($db, $id) + 1;
+    $db->prepare('DELETE FROM meta WHERE k = ?')->execute([$k]);
+    $db->prepare('INSERT INTO meta (k, v) VALUES (?, ?)')->execute([$k, (string)$n]);
+    $db->prepare('DELETE FROM meta WHERE k LIKE ? AND k NOT LIKE ?')->execute(['ai:' . $id . ':%', '%:' . today()]);
+}
+function aiPlan(array $CFG, string $key, string $kind, string $factsJson): array {
+    $common = "You are the planning assistant inside Tally Up, a personal finance tracker used in India. Amounts are in Indian rupees. "
+        . "Work only from the figures given; never invent accounts, income or debts. Be practical and specific, use the user's own category and account names, "
+        . "keep every sentence short and plain, and never promise returns. Reply with a single JSON object and nothing else.";
+    if ($kind === 'repay') {
+        $task = "Make a plan to repay everything in `debts`. `engine` holds two simulated options. Choose the strategy, the total to pay each month across all debts "
+            . "(at least `minimums_total`, and leave enough of `income` for `spending`), and how much of `spare_cash` to use right now (keep at least one month of spending as a cushion). "
+            . "Suggest spending categories to trim if it helps. Borrowed money from people has no interest but matters for trust; respect any due dates. "
+            . "JSON shape: {\"headline\": string (max 140 chars), \"strategy\": \"avalanche\" or \"snowball\", \"monthly\": number, \"use_cash_now\": number, "
+            . "\"steps\": [3 to 6 short action strings, in order], \"cuts\": [{\"category\": string, \"amount\": number (monthly saving), \"why\": string}], \"warnings\": [strings]}";
+    } else {
+        $task = "Make a complete monthly budget so the user reaches `goal`. `engine` holds a first draft. Set a limit for every category in `spending` "
+            . "(protect rent, EMIs, bills, health and education unless clearly excessive), set the monthly amount to save for the goal, and say whether the target date is realistic; "
+            . "if not, suggest a realistic date. Keep `reserve_for_debts` untouched. "
+            . "JSON shape: {\"headline\": string (max 140 chars), \"monthly_saving\": number, \"date_ok\": boolean, \"suggested_date\": \"YYYY-MM-DD\" or null, "
+            . "\"limits\": [{\"category\": string, \"limit\": number, \"reason\": string (max 80 chars)}], \"steps\": [3 to 6 short action strings], \"warnings\": [strings]}";
+    }
+    $body = json_encode([
+        'model' => $CFG['ai_model'] ?? TU_AI_MODEL, 'max_tokens' => 1800,
+        'system' => $common,
+        'messages' => [['role' => 'user', 'content' => $task . "\n\nFigures:\n" . $factsJson]],
+    ], JSON_UNESCAPED_UNICODE);
+    $url = $CFG['ai_url'] ?? 'https://api.anthropic.com/v1/messages';
+    $headers = ['content-type: application/json', 'x-api-key: ' . $key, 'anthropic-version: 2023-06-01'];
+    $raw = null; $code = 0;
+    if (function_exists('curl_init')) {
+        $c = curl_init($url);
+        curl_setopt_array($c, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_HTTPHEADER => $headers, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60, CURLOPT_CONNECTTIMEOUT => 10]);
+        $raw = curl_exec($c); $code = (int)curl_getinfo($c, CURLINFO_HTTP_CODE); curl_close($c);
+        if ($raw === false) $raw = null;
+    } else {
+        $ctx = stream_context_create(['http' => ['method' => 'POST', 'header' => implode("\r\n", $headers), 'content' => $body, 'timeout' => 60, 'ignore_errors' => true]]);
+        $raw = @file_get_contents($url, false, $ctx);
+        if ($raw === false) $raw = null; else $code = (int)preg_replace('/.*\s(\d{3})\s.*/', '$1', $http_response_header[0] ?? 'HTTP/1.1 200 OK');
+    }
+    if ($raw === null) fail(503, 'Couldn’t reach the AI service. The built-in plan is shown instead.');
+    $d = json_decode((string)$raw, true);
+    if ($code === 401) fail(502, 'The AI key was refused. The site owner should check it in the planner’s AI settings.');
+    if ($code === 429 || $code === 529) fail(503, 'The AI service is busy. Try again in a minute; the built-in plan is shown meanwhile.');
+    if ($code >= 400 || !is_array($d)) { error_log('Tally Up AI error ' . $code . ': ' . substr((string)$raw, 0, 300)); fail(502, 'The AI service returned an error (' . $code . '). The built-in plan is shown instead.'); }
+    $text = '';
+    foreach ($d['content'] ?? [] as $part) if (($part['type'] ?? '') === 'text') $text .= $part['text'];
+    $text = trim(preg_replace('/^```(?:json)?|```$/m', '', trim($text)));
+    $i = strpos($text, '{'); $j = strrpos($text, '}');
+    $plan = ($i !== false && $j !== false) ? json_decode(substr($text, $i, $j - $i + 1), true) : null;
+    if (!is_array($plan)) fail(502, 'The AI reply couldn’t be read. The built-in plan is shown instead.');
+    return ['plan' => $plan, 'model' => $d['model'] ?? ($CFG['ai_model'] ?? TU_AI_MODEL)];
 }
 function clean(string $t, $row, bool $isNew): array {
     global $T, $REQUIRED, $ENUMS, $SERVER_ONLY, $db, $uid;

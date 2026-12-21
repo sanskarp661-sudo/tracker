@@ -181,7 +181,7 @@
     const loans = accts.filter((a) => a.type === 'Loan');
     const seen = new Set(); const util = [];
     for (const a of accts.filter((x) => x.type === 'Credit')) { const c = s.credit.cards[a.id]; if (!c || !c.limit) continue; const k = c.shared ? c.group : a.id; if (seen.has(k)) continue; seen.add(k); util.push({ name: c.shared ? c.group : a.name, ...c }); }
-    main(head('Debt & loans', debts.length ? `You owe ${money0(total)} across ${debts.length} card${debts.length === 1 ? '' : 's'} and loan${debts.length === 1 ? '' : 's'}.` : 'No card or loan balances right now.', '<button class="btn" data-add="accounts">Add loan or card</button>') + `
+    main(head('Debt & loans', debts.length ? `You owe ${money0(total)} across ${debts.length} card${debts.length === 1 ? '' : 's'} and loan${debts.length === 1 ? '' : 's'}.` : 'No card or loan balances right now.', '<a class="btn ghost" href="#/planner?tab=repay">Make a repayment plan</a><button class="btn" data-add="accounts">Add loan or card</button>') + `
       ${debts.length ? `<section class="panel" style="margin-bottom:24px"><div class="panel-head"><h2>Payoff plan</h2><span class="muted">Minimum payments ${money0(debts.reduce((a, d) => a + d.min, 0))} a month</span></div>
         <div class="row" style="margin-bottom:14px"><label class="f" style="max-width:260px">Extra you can pay each month<input type="number" min="0" step="500" value="${extra || ''}" placeholder="0" data-extra></label>
           <p class="muted" style="margin:18px 0 0;max-width:60ch">Snowball clears the smallest balance first for quick wins. Avalanche clears the highest interest rate first and usually costs less.${!best && !sb.stuck ? ' With these numbers both cost the same.' : ''}</p></div>
@@ -243,7 +243,7 @@
     const goals = S.data.goals || [];
     const prog = (g) => C.goalProgress(g, S.data.investments, today());
     const tot = goals.reduce((a, g) => a + num(g.target), 0), sav = goals.reduce((a, g) => a + prog(g).total, 0);
-    main(head('Goals', goals.length ? `${money0(sav)} saved towards ${money0(tot)} across ${goals.length} goal${goals.length === 1 ? '' : 's'}.` : 'Save for the things that matter: an emergency fund, a trip, a down payment.', '<button class="btn" data-add="goals">Add goal</button>') +
+    main(head('Goals', goals.length ? `${money0(sav)} saved towards ${money0(tot)} across ${goals.length} goal${goals.length === 1 ? '' : 's'}.` : 'Save for the things that matter: an emergency fund, a trip, a down payment.', '<a class="btn ghost" href="#/planner?tab=goal">Plan a budget for a goal</a><button class="btn" data-add="goals">Add goal</button>') +
       (goals.length ? `<div class="goal-grid">${goals.map((g) => {
         const P = prog(g);
         const left = Math.max(0, num(g.target) - P.total), done = left <= 0;

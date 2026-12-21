@@ -70,6 +70,7 @@ function ddl(PDO $db, string $sql): void {
 }
 
 // ---------- migrations: bring an older database up to date, once ----------
+const TU_AI_MODEL = 'claude-sonnet-5-5';
 const TU_SCHEMA_VERSION = 7;
 function migrate(PDO $db): void {
     $E = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
